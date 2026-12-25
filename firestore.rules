@@ -1,0 +1,17 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Only these Google accounts can open or change the collection.
+    // Put the real addresses in the Firebase console, not in this public file.
+    function family() {
+      return request.auth != null
+        && request.auth.token.email_verified
+        && request.auth.token.email in [
+          'you@gmail.com',
+          'father@gmail.com'
+        ];
+    }
+    match /movies/{id} { allow read, write: if family(); }
+    match /places/{id} { allow read, write: if family(); }
+  }
+}

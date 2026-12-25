@@ -1,0 +1,224 @@
+import { cloud, localStore, cloudStore, cloudAuth } from './store.js';
+
+const $=i=>document.getElementById(i),FORMATS=['DVD','Blu-ray','4K Blu-ray','VHS','VCD','Digital file','Other'],
+GENRES=['Action','Adventure','Animation','Comedy','Crime','Documentary','Drama','Family','Fantasy','Greek cinema','Horror','Musical','Romance','Science fiction','Thriller','War','Western'];
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const norm=s=>String(s??'').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().replace(/ς/g,'σ').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+const hash=s=>{let h=7;for(const c of s)h=(h*31+c.codePointAt(0))>>>0;return h};
+const col=new Intl.Collator(['el','en'],{numeric:true,sensitivity:'base'}),wait=ms=>new Promise(r=>setTimeout(r,ms));
+const newId=()=>Array.from(crypto.getRandomValues(new Uint8Array(10)),b=>b.toString(16).padStart(2,'0')).join('');
+let db=null,auth=null,user=null,raw=null,places=null,movies=[],byId=new Map(),ready=false,dead=false;
+let S={view:'shelf',lent:false,place:'',format:'',genre:'',sort:'title'},shown=100,selecting=false,picked=new Set(),editing=null,busy=false,undoFn=null,tt;
+let last={place:'',spot:'',format:'DVD'};
+try{Object.assign(last,JSON.parse(localStorage.getItem('last')||'{}'));S.view=localStorage.getItem('view')||'shelf'}catch{}
+const plist=()=>[...(places||new Map())].map(([id,p])=>({id,name:String(p.name||'Unnamed')})).sort((a,b)=>col.compare(a.name,b.name));
+const pname=m=>places?.get(m.place)?.name||'';
+const where=m=>[pname(m)||'No place yet',m.spot].filter(Boolean).join(', ');
+
+/* saving */
+async function w(fn){for(let i=0;;i++)try{return await fn()}catch(e){if(i>4||!['resource-exhausted','unavailable'].includes(e?.code))throw e;await wait(700*2**i+Math.random()*400)}}
+function why(e){return{'permission-denied':'Not saved. This Google account is not allowed to change the collection.','resource-exhausted':'Not saved. Today’s free limit is used up. Try again tomorrow.','local-full':'Not saved. This browser has no more room.'}[e?.code]||'Not saved. Check your connection and try again.'}
+async function pool(items,fn){const q=[...items],bad=[];let err;await Promise.all([1,2,3,4].map(async()=>{while(q.length){const x=q.shift();try{await w(()=>fn(x))}catch(e){bad.push(x);err=e}}}));return{bad,err}}
+function toast(t,undo){clearTimeout(tt);$('tMsg').textContent=t;undoFn=undo||null;$('tUndo').hidden=!undo;const o=$('toast');try{o.hidePopover()}catch{}try{o.showPopover()}catch{}tt=setTimeout(()=>{try{o.hidePopover()}catch{}},undo?9000:4500)}
+$('tUndo').onclick=async()=>{const f=undoFn;undoFn=null;if(f)try{await f();toast('Restored.')}catch(e){toast(why(e))}};
+async function getPlace(p){const v=$(p+'Place').value;if(v!=='+')return v;const name=$(p+'New').value.trim();if(!name)return'';const old=plist().find(x=>norm(x.name)===norm(name));if(old)return old.id;const id=newId();await w(()=>db.set('places',id,{name}));return id}
+async function removeMovies(list){const keep=list.map(m=>({id:m.id,d:m.d}));const r=await pool(keep,x=>db.remove('movies',x.id));const gone=keep.filter(x=>!r.bad.includes(x));if(r.err)toast(why(r.err));else toast(gone.length===1?'Deleted “'+gone[0].d.title+'”.':'Deleted '+gone.length+' movies.',async()=>{const u=await pool(gone,x=>db.set('movies',x.id,x.d));if(u.err)throw u.err})}
+
+/* reading */
+function rebuild(){
+  movies=raw||[];byId=new Map(movies.map(m=>[m.id,m]));
+  for(const m of movies)m.key=norm([m.title,m.alt,m.year,m.people,m.genre,m.notes,m.lent,m.club,m.spot,pname(m)].join(' '));
+  for(const id of picked)if(!byId.has(id))picked.delete(id);
+  ready=places!==null&&raw!==null;
+}
+let raf=0;const paint=()=>{if(!raf)raf=requestAnimationFrame(()=>{raf=0;rebuild();render()})};
+const opt=(v,t,s)=>`<option value="${esc(v)}"${v===s?' selected':''}>${esc(t)}</option>`;
+function fill(el,html){if(el.dataset.h!==html){const v=el.value;el.innerHTML=html;el.dataset.h=html;if([...el.options].some(o=>o.value===v))el.value=v}}
+function placeOpts(el){fill(el,opt('','No place yet')+plist().map(p=>opt(p.id,p.name)).join('')+(el.id==='pickPlace'?'':opt('+','New place…')))}
+const uniq=k=>[...new Set(movies.map(m=>m[k]).filter(Boolean))].sort(col.compare);
+function filtered(){
+  const t=norm($('q').value).split(' ').filter(Boolean);
+  const r=movies.filter(m=>t.every(x=>m.key.includes(x))&&(!S.lent||m.lent)&&(!S.place||(S.place==='-'?!pname(m):m.place===S.place))&&(!S.format||m.format===S.format)&&(!S.genre||m.genre===S.genre));
+  const by={title:(a,b)=>col.compare(a.title,b.title),added:(a,b)=>String(b.added||'').localeCompare(String(a.added||'')),year:(a,b)=>(b.year||0)-(a.year||0)||col.compare(a.title,b.title)}[S.sort];
+  if(t.length){const s=t.join(' '),rk=m=>norm(m.title).startsWith(s)||norm(m.alt).startsWith(s)?0:(norm(m.title)+' '+norm(m.alt)).includes(s)?1:2;return r.sort((a,b)=>rk(a)-rk(b)||by(a,b))}
+  return r.sort(by);
+}
+const spine=m=>`<button class="spine c${hash(m.title)%8} ${m.format==='VHS'?'vhs':/Blu/.test(m.format)?'blu':''} ${m.lent?'out':''}" data-m="${esc(m.id)}" title="${esc(m.title+(m.lent?' (lent to '+m.lent+')':''))}"><b>${esc(m.title)}</b></button>`;
+function shelves(){
+  const g=new Map(plist().map(p=>[p.id,[]])),none=[];
+  for(const m of movies)(g.get(m.place)||none).push(m);
+  const one=(id,name,a)=>{a.sort((x,y)=>col.compare(x.spot||'',y.spot||'')||col.compare(x.title,y.title));return`<section class="shelf"><div class="sh"><h2>${esc(name)}</h2><span>${a.length}</span>${a.length?`<button data-p="${esc(id)}">See list</button>`:''}</div><div class="rack">${a.slice(0,60).map(spine).join('')||'<p>Nothing here yet</p>'}${a.length>60?`<button data-p="${esc(id)}" style="align-self:center;flex:none;margin-left:10px">${a.length-60} more</button>`:''}</div></section>`};
+  return(none.length?one('-','No place yet',none):'')+plist().map(p=>one(p.id,p.name,g.get(p.id))).join('');
+}
+function list(){
+  const a=filtered();if(!a.length)return`<p>No movie matches. ${$('q').value.trim()?'<button data-a="new">Add “'+esc($('q').value.trim())+'”</button> ':''}<button data-a="clear">Clear search and filters</button></p>`;
+  return`<p class="hint" style="margin-bottom:8px">${a.length} ${a.length===1?'movie':'movies'}</p><ul class="rows">`+a.slice(0,shown).map(m=>`<li>${selecting?`<input type="checkbox" data-c="${esc(m.id)}" aria-label="Select ${esc(m.title)}"${picked.has(m.id)?' checked':''}>`:''}<button class="row" data-m="${esc(m.id)}"><span><strong>${esc(m.title)}</strong><small>${esc([m.alt,m.year,m.format,m.genre].filter(Boolean).join(' · '))}</small></span><span>${m.lent?`<span class="lent">Lent to ${esc(m.lent)}</span>`:''}<span class="at" style="display:block">${esc(pname(m)||'No place yet')}</span><small>${esc(m.spot)}</small></span></button></li>`).join('')+`</ul>${a.length>shown?'<button data-a="more">Show more</button>':''}`;
+}
+const emptyHtml=`<div class="empty"><div><h2>The shelves are empty</h2><p>Start with one shelf. Give the place a name, such as “Living room, TV cabinet”, then add what is on it.</p><div><button class="go" data-a="bulk">Add a whole shelf</button><button data-a="one">Add one movie</button></div></div><div class="rack" aria-hidden="true">${[2,0,4,1,3,5,7,6].map((c,i)=>`<span class="spine c${c} ${i%3===1?'vhs':i%4===2?'blu':''}"></span>`).join('')}</div></div>`;
+function render(){
+  const any=movies.length>0,filt=$('q').value.trim()||S.lent||S.place||S.format||S.genre,asList=selecting||filt||S.view==='list';
+  if(dead)$('sum').textContent=dead;
+  else if(!ready&&!any)$('sum').textContent='Opening the collection…';
+  else{const l=movies.filter(m=>m.lent).length;$('sum').textContent=movies.length+(movies.length===1?' movie':' movies')+' in '+(places?.size||0)+(places?.size===1?' place':' places')+(l?', '+l+' lent out':'')}
+  $('bar').hidden=!any;$('foot').hidden=!user&&(!ready||!!dead);$('csvBtn').hidden=$('placesBtn').hidden=!any&&!places?.size;$('impBtn').hidden=!ready||!!dead;$('outBtn').hidden=!user;$('who').textContent=user?'Signed in as '+user.email:cloud?'':'Saved in this browser only';
+  $('addBtn').disabled=$('bulkBtn').disabled=!db||dead;
+  fill($('fPlace'),opt('','All places')+plist().map(p=>opt(p.id,p.name)).join('')+opt('-','No place yet'));$('fPlace').value=S.place;
+  fill($('fFormat'),opt('','All formats')+uniq('format').map(x=>opt(x,x)).join(''));$('fFormat').value=S.format;
+  fill($('fGenre'),opt('','All genres')+uniq('genre').map(x=>opt(x,x)).join(''));$('fGenre').value=S.genre;$('sort').value=S.sort;
+  $('vShelf').setAttribute('aria-pressed',!asList);$('vList').setAttribute('aria-pressed',!!asList);$('sort').hidden=!asList;
+  $('lentBtn').setAttribute('aria-pressed',S.lent);$('lentBtn').style.cssText=S.lent?'background:var(--ink);color:var(--bg)':'';
+  for(const i of['mPlace','bPlace','pickPlace'])placeOpts($(i));
+  fill($('genres'),[...new Set([...GENRES,...uniq('genre')])].map(x=>opt(x,'')).join(''));fill($('clubs'),uniq('club').map(x=>opt(x,'')).join(''));
+  const html=dead?gate:any||(ready&&places.size&&!filt)?(asList?list():shelves()):ready?emptyHtml:'';
+  if($('view').dataset.h!==html){const sc=[...$('view').querySelectorAll('.rack')].map(r=>r.scrollLeft),f=document.activeElement?.dataset?.m;$('view').innerHTML=html;$('view').dataset.h=html;[...$('view').querySelectorAll('.rack')].forEach((r,i)=>r.scrollLeft=sc[i]||0);if(f)$('view').querySelector(`[data-m="${CSS.escape(f)}"]`)?.focus({preventScroll:true})}
+  $('pick').hidden=!selecting;$('pickN').textContent=picked.size+' selected';$('pickMove').disabled=$('pickDel').disabled=!picked.size||busy;$('selBtn').hidden=selecting;
+  if($('pDlg').open)drawPlaces();
+  if($('bDlg').open)count();
+}
+
+/* list controls */
+$('q').oninput=()=>{shown=100;render()};
+for(const[i,k]of[['fPlace','place'],['fFormat','format'],['fGenre','genre'],['sort','sort']])$(i).onchange=e=>{S[k]=e.target.value;shown=100;render()};
+const clear=()=>{$('q').value='';Object.assign(S,{lent:false,place:'',format:'',genre:''});shown=100};
+const setView=v=>{S.view=v;if(v==='shelf'){clear();selecting=false;picked.clear()}try{localStorage.setItem('view',v)}catch{}render()};
+$('vShelf').onclick=()=>setView('shelf');$('vList').onclick=()=>setView('list');
+$('lentBtn').onclick=()=>{S.lent=!S.lent;render()};
+$('selBtn').onclick=()=>{selecting=true;render()};$('pickEnd').onclick=()=>{selecting=false;picked.clear();render()};
+$('view').onclick=e=>{const b=e.target.closest('button,[data-c]');if(!b)return;const d=b.dataset;
+  if(d.c){b.checked?picked.add(d.c):picked.delete(d.c);render();return}
+  if(d.m){if(selecting){picked.has(d.m)?picked.delete(d.m):picked.add(d.m);render()}else openMovie(byId.get(d.m));return}
+  if(d.p){S.place=d.p;render();scrollTo(0,0);return}
+  if(d.a==='more'){shown+=100;render()}if(d.a==='clear'){clear();render()}
+  if(d.a==='new'){openMovie();$('mTitle').value=$('q').value.trim();dup()}if(d.a==='one')openMovie();if(d.a==='bulk')openBulk();if(d.a==='in')signIn()};
+$('pickMove').onclick=async()=>{const to=$('pickPlace').value,a=[...picked].map(i=>byId.get(i)).filter(Boolean).map(m=>({id:m.id,place:m.place||'',spot:m.spot||''}));busy=true;render();
+  const r=await pool(a,m=>db.update('movies',m.id,{place:to,spot:m.place===to?m.spot:''}));busy=false;
+  if(r.err)toast(why(r.err));else{picked.clear();selecting=false;toast('Moved '+a.length+' to '+(places.get(to)?.name||'No place yet')+'.',async()=>{const u=await pool(a,m=>db.update('movies',m.id,{place:m.place,spot:m.spot}));if(u.err)throw u.err})}render()};
+$('pickDel').onclick=async()=>{const a=[...picked].map(i=>byId.get(i)).filter(Boolean);busy=true;render();await removeMovies(a);busy=false;picked.clear();selecting=false;render()};
+
+/* one movie */
+const F={title:'mTitle',alt:'mAlt',year:'mYear',format:'mFormat',genre:'mGenre',people:'mPeople',spot:'mSpot',club:'mClub',lent:'mLent',notes:'mNotes'};
+for(const i of['mFormat','bFormat'])$(i).innerHTML=FORMATS.map(f=>opt(f,f)).join('');
+const showNew=p=>{$(p+'NewL').hidden=$(p+'Place').value!=='+'};
+for(const p of['m','b'])$(p+'Place').onchange=()=>{showNew(p);$(p+'Spot').value='';if(!$(p+'NewL').hidden)$(p+'New').focus()};
+const setPlace=(p,v)=>{placeOpts($(p+'Place'));$(p+'Place').value=v==='+'||places?.has(v)?v:'';$(p+'New').value='';showNew(p)};
+function openMovie(m){
+  editing=m?.id||null;$('mH').textContent=m?'Movie details':'Add a movie';
+  for(const k in F)$(F[k]).value=m?.[k]??(k==='format'?last.format:k==='spot'&&!m?last.spot:'');
+  if(!$('mFormat').value)$('mFormat').value='Other';
+  setPlace('m',m?m.place:last.place||(places?.size?'':'+'));
+  $('mDel').hidden=!m;$('mSave').textContent=m?'Save':'Save and add another';$('mHint').textContent='';dup();
+  if(!$('mDlg').open)$('mDlg').showModal();$('mDlg').scrollTop=0;if(!m)$('mTitle').focus();
+}
+function dup(){const t=norm($('mTitle').value),d=t&&movies.find(m=>m.id!==editing&&(norm(m.title)===t||norm(m.alt)===t));$('mDup').hidden=!d;if(d)$('mDup').textContent='You already have “'+d.title+'”: '+where(d)+' ('+(d.format||'no format')+').'}
+$('mTitle').oninput=dup;
+$('mForm').onsubmit=async e=>{e.preventDefault();if($('mSave').disabled)return;const title=$('mTitle').value.trim();if(!title){$('mTitle').focus();return}
+  $('mSave').disabled=true;$('mHint').textContent='Saving…';
+  try{const d={};for(const k in F)d[k]=$(F[k]).value.trim();d.year=d.year?+d.year:null;const id=editing,orig=id?byId.get(id):null;d.place=await getPlace('m');
+    if(id){await w(()=>db.update('movies',id,d));$('mDlg').close();toast('Saved “'+title+'”.')}
+    else{const n=newId();d.added=new Date().toISOString();await w(()=>db.set('movies',n,d));remember(d);openMovie();setPlace('m',d.place);$('mPlace').value=d.place;if($('mPlace').value!==d.place){fill($('mPlace'),$('mPlace').innerHTML+opt(d.place,'Same new place'));$('mPlace').value=d.place}showNew('m');$('mHint').textContent='Saved “'+title+'”. Type the next one, or close.'}
+  }catch(err){$('mHint').textContent=why(err)}$('mSave').disabled=false};
+function remember(d){last={place:d.place,spot:d.spot,format:d.format};try{localStorage.setItem('last',JSON.stringify(last))}catch{}}
+$('mDel').onclick=()=>{const m=byId.get(editing);$('mDlg').close();if(m)removeMovies([m])};
+$('mClose').onclick=()=>$('mDlg').close();
+
+/* many movies */
+function parse(){const seen=new Set(),have=new Set(movies.flatMap(m=>[norm(m.title),norm(m.alt)]));let old=0;const a=[];
+  for(const raw of $('bText').value.split('\n')){const l=raw.trim();if(!l)continue;const y=l.match(/^(.+?)\s*[([]((?:18|19|20)\d\d)[)\]]$/),title=(y?y[1]:l).slice(0,200),k=norm(title)||title;const isOld=have.has(k)||seen.has(k);seen.add(k);if(isOld)old++;if(isOld&&$('bSkip').checked)continue;a.push({title,year:y?+y[2]:null,raw:l})}return{a,old}}
+function count(){if(busy)return;const{a,old}=parse();$('bCount').textContent=old?old+(old===1?' title is':' titles are')+' already in the collection or repeated in this list.':'';$('bSave').textContent=a.length?'Add '+a.length+(a.length===1?' movie':' movies'):'Add movies';$('bSave').disabled=!a.length}
+function openBulk(){setPlace('b',last.place||(places?.size?'':'+'));$('bSpot').value=last.spot;$('bFormat').value=last.format;$('bDlg').showModal();count()}
+$('bText').oninput=count;$('bSkip').onchange=count;
+$('bForm').onsubmit=async e=>{e.preventDefault();if(busy)return;const{a}=parse();if(!a.length)return;busy=true;$('bSave').disabled=$('bText').disabled=true;
+  try{const base={place:await getPlace('b'),spot:$('bSpot').value.trim(),format:$('bFormat').value};remember(base);let n=0;const now=Date.now();
+    a.forEach((x,i)=>{x.id=newId();x.added=new Date(now+i).toISOString()});
+    const r=await pool(a,async x=>{await db.set('movies',x.id,{title:x.title,year:x.year,alt:'',genre:'',people:'',club:'',lent:'',notes:'',...base,added:x.added});$('bSave').textContent='Adding '+(++n)+' of '+a.length});
+    busy=false;$('bText').value=r.bad.map(x=>x.raw).join('\n');
+    if(r.err){count();$('bCount').textContent=n+' added. The titles still listed were not saved. '+why(r.err)}else{$('bDlg').close();toast('Added '+n+(n===1?' movie.':' movies.'))}
+  }catch(err){busy=false;count();$('bCount').textContent=why(err)}busy=false;$('bSave').disabled=$('bText').disabled=false;paint()};
+$('bClose').onclick=()=>$('bDlg').close();$('bDlg').addEventListener('cancel',e=>{if(busy)e.preventDefault()});
+
+/* places */
+function drawPlaces(){const a=plist(),sig=a.map(p=>p.id).join();if($('pList').dataset.s!==sig){$('pList').dataset.s=sig;$('pList').innerHTML=a.map(p=>`<div class="pl"><input id="p-${esc(p.id)}" data-id="${esc(p.id)}" maxlength="80" aria-label="Place name"><span></span><button type="button" data-id="${esc(p.id)}">Delete</button></div>`).join('')}
+  for(const p of a){const i=$('p-'+p.id);if(document.activeElement!==i)i.value=p.name;const n=movies.filter(m=>m.place===p.id).length;i.nextElementSibling.textContent=n+(n===1?' movie':' movies')}}
+$('placesBtn').onclick=()=>{$('pDlg').showModal();drawPlaces()};$('pClose').onclick=()=>$('pDlg').close();
+$('pList').onchange=async e=>{const id=e.target.dataset.id,name=e.target.value.trim();if(!name){e.target.value=places.get(id)?.name||'';return}try{await w(()=>db.update('places',id,{name}));toast('Renamed.')}catch(x){toast(why(x))}};
+$('pList').onclick=async e=>{const id=e.target.closest('button')?.dataset.id;if(!id)return;const d={...places.get(id)};try{await w(()=>db.remove('places',id));if(S.place===id)S.place='';toast('Deleted “'+d.name+'”.',()=>w(()=>db.set('places',id,d)))}catch(x){toast(why(x))}};
+$('pForm').onsubmit=async e=>{e.preventDefault();const name=$('pNew').value.trim();if(!name)return;if(plist().some(p=>norm(p.name)===norm(name))){toast('That place already exists.');return}try{await w(()=>db.set('places',newId(),{name}));$('pNew').value=''}catch(x){toast(why(x))}};
+
+$('addBtn').onclick=()=>openMovie();$('bulkBtn').onclick=openBulk;
+
+/* list as a file: backup, Excel, and moving between copies of the app */
+const COLS=[['Title','title'],['Other title','alt'],['Year','year'],['Format','format'],['Genre','genre'],['Director and actors','people'],['Place',null],['Spot','spot'],['Lent to','lent'],['Bought from','club'],['Notes','notes'],['Added','added']];
+$('csvBtn').onclick=()=>{
+  // A leading = + or @ would run as a formula in Excel, so it gets an apostrophe.
+  const cell=v=>'"'+String(v??'').replace(/^(?=[=+@])/,"'").replace(/"/g,'""')+'"';
+  const rows=[...movies].sort((a,b)=>col.compare(a.title,b.title)).map(m=>COLS.map(([,k])=>k?m[k]:pname(m)));
+  const url=URL.createObjectURL(new Blob(['\ufeff'+[COLS.map(c=>c[0]),...rows].map(r=>r.map(cell).join(',')).join('\r\n')],{type:'text/csv'}));
+  const a=document.createElement('a');a.href=url;a.download='movies-'+new Date().toLocaleDateString('sv')+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),10000);
+};
+function parseCsv(t){
+  t=t.replace(/^\ufeff/,'');const head=t.split(/\r?\n/)[0],sep=[',',';','\t'].sort((a,b)=>head.split(b).length-head.split(a).length)[0];
+  const rows=[];let row=[],v='',q=false;
+  for(let i=0;i<t.length;i++){const c=t[i];
+    if(q){if(c==='"'){if(t[i+1]==='"'){v+='"';i++}else q=false}else v+=c}
+    else if(c==='"')q=true;else if(c===sep){row.push(v);v=''}else if(c==='\n'){row.push(v);rows.push(row);row=[];v=''}else if(c!=='\r')v+=c}
+  if(v||row.length){row.push(v);rows.push(row)}return rows.filter(r=>r.some(x=>x.trim()));
+}
+$('impBtn').onclick=()=>$('impFile').click();
+$('impFile').onchange=async()=>{
+  const f=$('impFile').files[0];$('impFile').value='';if(!f||busy)return;
+  const buf=await f.arrayBuffer();let text;
+  // Older Excel versions save Greek text in Windows-1253 instead of UTF-8.
+  try{text=new TextDecoder('utf-8',{fatal:true}).decode(buf)}catch{text=new TextDecoder('windows-1253').decode(buf)}
+  const [head,...rows]=parseCsv(text),at=Object.fromEntries(COLS.map(([h])=>[h,(head||[]).findIndex(x=>norm(x)===norm(h))]));
+  if(at.Title<0){toast('This file has no “Title” column.');return}
+  busy=true;$('impBtn').disabled=true;
+  try{
+    const ids=new Map(plist().map(p=>[norm(p.name),p.id])),same=m=>[norm(m.title),m.year||'',m.format,m.p,norm(m.spot)].join('|'),have=new Set(movies.map(m=>same({...m,p:norm(pname(m))})));
+    const add=[],newPlaces=[];let skipped=0;
+    for(const r of rows){const g=h=>at[h]<0?'':(r[at[h]]||'').trim().replace(/^'(?=[=+@])/,''),d={};
+      for(const[h,k]of COLS)if(k)d[k]=g(h).slice(0,1000);
+      if(!d.title)continue;d.year=/^\d{4}$/.test(d.year)?+d.year:null;if(isNaN(Date.parse(d.added)))d.added=new Date().toISOString();
+      const name=g('Place').slice(0,80),n=norm(name),key=same({...d,p:n});if(have.has(key)){skipped++;continue}have.add(key);
+      if(n&&!ids.has(n)){const id=newId();ids.set(n,id);newPlaces.push({id,name})}
+      d.place=ids.get(n)||'';add.push({id:newId(),d})}
+    let r=await pool(newPlaces,p=>db.set('places',p.id,{name:p.name}));
+    if(!r.err){let n=0;r=await pool(add,async x=>{await db.set('movies',x.id,x.d);$('impBtn').textContent='Importing '+(++n)+' of '+add.length})}
+    toast(r.err?'The import stopped early. Import the same file again to finish: movies already added are skipped. '+why(r.err):'Imported '+add.length+(add.length===1?' movie':' movies')+(skipped?', skipped '+skipped+' already here':'')+'.');
+  }finally{busy=false;$('impBtn').disabled=false;$('impBtn').textContent='Import list (CSV)';render()}
+};
+
+/* start */
+const say=t=>{$('note').hidden=!t;$('note').textContent=t||''};
+const gateHtml=(h,p)=>`<div class="signin"><h2>${h}</h2><p>${p}</p><button class="go" data-a="in">Sign in with Google</button></div>`;
+let gate='',stops=[],slow;
+async function signIn(){
+  try{await auth.signIn()}catch(e){
+    if(['auth/popup-closed-by-user','auth/cancelled-popup-request'].includes(e?.code))return;
+    say({'auth/unauthorized-domain':'This web address is not allowed yet. In Firebase, open Authentication, Settings, Authorized domains, and add '+location.hostname+'.','auth/operation-not-allowed':'Google sign-in is not switched on. In Firebase, open Authentication, Sign-in method, and enable Google.','auth/popup-blocked':'The browser blocked the sign-in window. Allow pop-ups for this page and try again.','auth/network-request-failed':'No connection. Try again when you are online.'}[e?.code]||'Sign-in failed ('+(e?.code||'unknown error')+').');
+  }
+}
+$('outBtn').onclick=()=>auth.signOut();
+function close(){stops.forEach(f=>f());stops=[];clearTimeout(slow);raw=places=null;picked.clear();selecting=false;for(const d of document.querySelectorAll('dialog[open]'))d.close()}
+function open(){
+  const fresh=new Set(),got=(k,ok)=>{if(ok){fresh.add(k);if(fresh.size===2){clearTimeout(slow);say('')}}};
+  const bad=e=>{close();gate='';dead='The collection can’t be opened.';
+    if(e?.code==='permission-denied'){gate=gateHtml('This account has no access','Add its email address to the Firestore rules, or choose another Google account.');say('')}
+    else say(e?.code==='resource-exhausted'?'Today’s free limit is used up. The collection opens again tomorrow.':'The connection to the collection was lost ('+(e?.code||'unknown error')+'). Reload the page to try again.');
+    paint()};
+  if(cloud)slow=setTimeout(()=>say(navigator.onLine?'The collection is taking a while to load. What you see may be out of date.':'You are offline. Changes are kept on this device and sent when you are back online.'),6000);
+  // An empty answer that the server has not confirmed does not mean that the collection is empty.
+  stops=[db.watch('places',(rows,ok)=>{got('p',ok);if(ok||rows.length){places=new Map(rows.map(x=>[x.id,x.data]));paint()}},bad),
+    db.watch('movies',(rows,ok)=>{got('m',ok);if(ok||rows.length){places??=new Map();raw=rows.map(({id,data:d})=>({...d,id,title:String(d.title||'Untitled'),d}));paint()}},bad)];
+}
+async function start(){
+  render();
+  if(!cloud){db=localStore();open();render();return}
+  try{
+    db=await cloudStore(e=>toast(why(e)));
+    auth=await cloudAuth(u=>{close();user=u;say('');
+      if(u){dead=false;gate='';open()}else{dead='Sign in to see the collection.';gate=gateHtml('Whose shelves are these?','Sign in with a Google account that belongs to the family.')}
+      paint()});
+  }catch(e){dead='The collection can’t be opened.';say('Something in config.js looks wrong ('+(e?.code||e?.message||'unknown error')+'). Check it against the values in Firebase.');render()}
+}
+if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+start();
