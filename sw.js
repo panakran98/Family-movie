@@ -1,7 +1,7 @@
 // Keeps a copy of the app on the device so that it opens without a connection.
 // Online, the newest files are used, so an update on GitHub shows up by itself.
-const CACHE = 'family-movie-shelf-3';
-const FILES = ['./', 'index.html', 'style.css', 'app.js', 'store.js', 'config.js', 'manifest.webmanifest',
+const CACHE = 'family-movie-shelf-4';
+const FILES = ['./', 'index.html', 'i18n.js', 'style.css', 'app.js', 'store.js', 'config.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png',
   'vendor/firebase-app.js', 'vendor/firebase-auth.js', 'vendor/firebase-firestore.js',
   'vendor/sofia-sans-latin-wght-normal.woff2', 'vendor/sofia-sans-greek-wght-normal.woff2',
