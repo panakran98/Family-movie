@@ -39,7 +39,7 @@ function placeOpts(el) { fill(el, opt('', 'No place yet') + plist().map(p => opt
 const uniq = k => [...new Set(movies.map(m => m[k]).filter(Boolean))].sort(col.compare);
 function filtered() {
   const t = norm($('q').value).split(' ').filter(Boolean);
-  const r = movies.filter(m => t.every(x => m.key.includes(x)) && (!S.lent || m.lent) && (!S.place || (S.place === '-' ? !pname(m) : m.place === S.place)) && (!S.format || m.format === S.format) && (!S.genre || m.genre === S.genre));
+  const r = movies.filter(m => t.every(x => m.key.includes(x)) && (!S.lent || m.lent) && (!S.place || (S.place === '-' ? !pname(m) : m.place === S.place)) && (!S.format || m.format === S.format) && (!S.genre || m.genre === S.genre) && (!S.seen || (S.seen === 'yes') === Boolean(m[seenKey()])));
   const by = { title: (a, b) => col.compare(a.title, b.title), added: (a, b) => String(b.added || '').localeCompare(String(a.added || '')), year: (a, b) => (b.year || 0) - (a.year || 0) || col.compare(a.title, b.title) }[S.sort];
   if (t.length) { const s = t.join(' '), rk = m => norm(m.title).startsWith(s) || norm(m.alt).startsWith(s) ? 0 : (norm(m.title) + ' ' + norm(m.alt)).includes(s) ? 1 : 2; return r.sort((a, b) => rk(a) - rk(b) || by(a, b)) }
   return r.sort(by);
