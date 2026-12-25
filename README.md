@@ -153,6 +153,14 @@ Request a free key at <https://www.themoviedb.org>, under **Settings > API**. In
 - Undo is available for a few seconds only, and the free Firebase plan has no automatic backups. Download the CSV regularly.
 - The CSV does not include the map.
 
+## Future work
+
+- **More collections:** expand beyond films to video games, vinyl records, CDs, books and other collections, each with its own details, such as platform for games or artist and label for records. They would share the same places, map and search.
+- **Automatic lookup for each type:** fill in details from a suitable online database, as TMDB does for films.
+- **Trash bin:** keep deleted items recoverable for 30 days.
+- **What shall we watch tonight?** Suggest a random film by genre or actor.
+- **Lending dates:** record when something was lent, not only to whom.
+
 ## Development
 
 ```
