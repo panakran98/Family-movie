@@ -95,3 +95,11 @@ label>span{display:block;font-weight:600;font-size:15px;margin-bottom:3px}
 .edit .spot.sel i{display:block;position:absolute;z-index:1;right:-15px;bottom:-15px;width:26px;height:26px;border-radius:50%;background:#fff;border:4px solid #c2185b;cursor:nwse-resize;touch-action:none}
 #chips{margin-bottom:16px}#chips div{display:flex;flex-wrap:wrap;gap:8px}#chips p{margin:12px 0 6px}
 .chip{text-align:left;overflow-wrap:anywhere}.chip b{color:var(--soft);margin-left:4px}.chip.sel{background:#6b1236;color:#fff;border-color:#6b1236}.chip.sel b{color:#fff}.chip.dim{opacity:.5}
+
+
+
+/* exact spots */
+.g .spots{display:flex;flex-wrap:wrap;gap:8px;max-height:200px;overflow-y:auto}
+.g .spots:empty{display:none}
+.tag{flex:none;align-self:stretch;margin-left:8px;padding:8px 0;writing-mode:vertical-rl;font:600 15px/1.2 "Sofia Sans Condensed","Arial Narrow",sans-serif;color:var(--link);max-height:192px;overflow:hidden;white-space:nowrap}
+.tag:first-child{margin-left:0}

@@ -45,7 +45,7 @@ function filtered() {
   return r.sort(by);
 }
 const spine = m => `<button class="spine c${hash(m.title) % 8} ${m.format === 'VHS' ? 'vhs' : /Blu/.test(m.format) ? 'blu' : ''} ${m.lent ? 'out' : ''}" data-m="${esc(m.id)}" title="${esc(m.title + (m.lent ? ' (lent to ' + m.lent + ')' : ''))}"><b>${esc(m.title)}</b></button>`;
-const oneShelf = (id, name, a) => { a.sort((x, y) => col.compare(x.spot || '', y.spot || '') || col.compare(x.title, y.title)); return `<section class="shelf"><div class="sh"><h2>${esc(name)}</h2><span>${a.length}</span>${a.length ? `<button data-p="${esc(id)}">See list</button>` : ''}</div><div class="rack">${a.slice(0, 60).map(spine).join('') || '<p>Nothing here yet</p>'}${a.length > 60 ? `<button data-p="${esc(id)}" style="align-self:center;flex:none;margin-left:10px">${a.length - 60} more</button>` : ''}</div></section>` };
+const oneShelf = (id, name, a) => { a.sort((x, y) => col.compare(x.spot || '', y.spot || '') || col.compare(x.title, y.title)); return `<section class="shelf"><div class="sh"><h2>${esc(name)}</h2><span>${a.length}</span>${a.length ? `<button data-p="${esc(id)}">See list</button>` : ''}</div><div class="rack">${a.slice(0, 60).map(spineWithTag).join('') || '<p>Nothing here yet</p>'}${a.length > 60 ? `<button data-p="${esc(id)}" style="align-self:center;flex:none;margin-left:10px">${a.length - 60} more</button>` : ''}</div></section>` };
 function shelves() {
   const g = new Map(plist().map(p => [p.id, []])), none = [];
   for (const m of movies) (g.get(m.place) || none).push(m);
@@ -75,7 +75,8 @@ function render() {
   if ($('view').dataset.h !== html) { const sc = [...$('view').querySelectorAll('.rack')].map(r => r.scrollLeft), f = document.activeElement?.dataset?.m; $('view').innerHTML = html; $('view').dataset.h = html;[...$('view').querySelectorAll('.rack')].forEach((r, i) => r.scrollLeft = sc[i] || 0); if (f) $('view').querySelector(`[data-m="${CSS.escape(f)}"]`)?.focus({ preventScroll: true }) }
   $('pick').hidden = !selecting; $('pickN').textContent = picked.size + ' selected'; $('pickMove').disabled = $('pickDel').disabled = !picked.size || busy; $('selBtn').hidden = selecting || !any;
   if ($('pDlg').open) drawPlaces();
-  if ($('bDlg').open) count();
+  if ($('bDlg').open) { count(); drawSpots('b'); }
+  if ($('mDlg').open) drawSpots('m');
 }
 
 /* map: the floor plan is one record among the places, so the same access rules cover it.
@@ -210,7 +211,7 @@ $('pickDel').onclick = async () => { const a = [...picked].map(i => byId.get(i))
 /* one movie */
 const F = { title: 'mTitle', alt: 'mAlt', year: 'mYear', format: 'mFormat', genre: 'mGenre', people: 'mPeople', spot: 'mSpot', club: 'mClub', lent: 'mLent', notes: 'mNotes' };
 for (const i of ['mFormat', 'bFormat']) $(i).innerHTML = FORMATS.map(f => opt(f, f)).join('');
-const showNew = p => { $(p + 'NewL').hidden = $(p + 'Place').value !== '+' };
+const showNew = p => { $(p + 'NewL').hidden = $(p + 'Place').value !== '+'; queueMicrotask(() => drawSpots(p)); };
 for (const p of ['m', 'b']) $(p + 'Place').onchange = () => { showNew(p); $(p + 'Spot').value = ''; if (!$(p + 'NewL').hidden) $(p + 'New').focus() };
 const setPlace = (p, v) => { placeOpts($(p + 'Place')); $(p + 'Place').value = v === '+' || places?.has(v) ? v : ''; $(p + 'New').value = ''; showNew(p) };
 function openMovie(m) {
@@ -353,3 +354,55 @@ async function start() {
 }
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { });
 start();
+
+
+/* exact spots: buttons for the spots already used in a place, plus the next number */
+function spineWithTag(m, i, a) {
+  const label = m.spot || '';
+  const isNew = label !== (a[i - 1]?.spot || '');
+  return (isNew ? `<span class="tag">${esc(label)}</span>` : '') + spine(m);
+}
+function spotChoices(p) {
+  const place = $(p + 'Place').value;
+  if (!place) return [];
+  const count = new Map();
+  if (place !== '+') for (const m of inPlace(place)) {
+    const s = String(m.spot || '').trim();
+    if (s) count.set(s, (count.get(s) || 0) + 1);
+  }
+  const used = [...count.keys()].sort(col.compare);
+  const placeName = place === '+' ? $(p + 'New').value : pname({ place });
+  const words = /[α-ω]/.test(norm(placeName)) ? ['Ράφι', 'Στοίβα'] : ['Shelf', 'Stack'];
+  const highest = new Map();
+  for (const s of used) {
+    const m = s.match(/^(\D+?)\s*(\d{1,3})$/);
+    if (!m) continue;
+    const key = norm(m[1]), n = Number(m[2]);
+    if (n > (highest.get(key)?.n || 0)) highest.set(key, { word: m[1], n });
+  }
+  const next = [...highest.values()].map(x => x.word + ' ' + (x.n + 1));
+  for (const word of words) if (!highest.has(norm(word))) {
+    next.push(word + ' 1');
+    if (!highest.size) next.push(word + ' 2', word + ' 3');
+  }
+  return [...used.map(text => ({ text, n: count.get(text) })), ...next.map(text => ({ text, n: 0 }))];
+}
+function drawSpots(p) {
+  const now = norm($(p + 'Spot').value);
+  const html = spotChoices(p).map(({ text, n }) => {
+    const on = norm(text) === now;
+    return `<button type="button" class="chip${on ? ' sel' : ''}" data-t="${esc(text)}" aria-pressed="${on}">${n ? '' : '+ '}${esc(text)}${n ? ` <b>${n}</b>` : ''}</button>`;
+  }).join('');
+  const box = $(p + 'Spots');
+  if (box.dataset.h !== html) { box.innerHTML = html; box.dataset.h = html; }
+}
+for (const p of ['m', 'b']) {
+  $(p + 'Spot').closest('label').insertAdjacentHTML('afterend', `<div class="w spots" id="${p}Spots" role="group" aria-label="Choose a spot"></div>`);
+  $(p + 'Spots').onclick = e => {
+    const text = e.target.closest('button')?.dataset.t;
+    if (!text) return;
+    $(p + 'Spot').value = norm($(p + 'Spot').value) === norm(text) ? '' : text;
+    drawSpots(p);
+  };
+  $(p + 'Spot').oninput = $(p + 'New').oninput = () => drawSpots(p);
+}
