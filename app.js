@@ -53,19 +53,19 @@ function shelves() {
 }
 function list() {
   const a = filtered(); if (!a.length) return `<p>No movie matches. ${$('q').value.trim() ? '<button data-a="new">Add “' + esc($('q').value.trim()) + '”</button> ' : ''}<button data-a="clear">Clear search and filters</button></p>`;
-  return `<p class="hint" style="margin-bottom:8px">${a.length} ${a.length === 1 ? 'movie' : 'movies'}</p><ul class="rows">` + a.slice(0, shown).map(m => `<li>${selecting ? `<input type="checkbox" data-c="${esc(m.id)}" aria-label="Select ${esc(m.title)}"${picked.has(m.id) ? ' checked' : ''}>` : ''}<button class="row" data-m="${esc(m.id)}"><span><strong>${esc(m.title)}</strong><small>${esc([m.alt, m.year, m.format, m.genre].filter(Boolean).join(' · '))}</small></span><span>${m.lent ? `<span class="lent">Lent to ${esc(m.lent)}</span>` : ''}<span class="at" style="display:block">${esc(pname(m) || 'No place yet')}</span><small>${esc(m.spot)}</small></span></button>${imdbUrl(m.imdb) ? `<a class="imdb" href="${imdbUrl(m.imdb)}" target="_blank" rel="noopener">IMDb</a>` : ''}</li>`).join('') + `</ul>${a.length > shown ? '<button data-a="more">Show more</button>' : ''}`;
+  return `<p class="hint" style="margin-bottom:8px">${a.length} ${a.length === 1 ? 'movie' : 'movies'}</p><ul class="rows">` + a.slice(0, shown).map(m => `<li>${selecting ? `<input type="checkbox" data-c="${esc(m.id)}" aria-label="Select ${esc(m.title)}"${picked.has(m.id) ? ' checked' : ''}>` : ''}<button class="row" data-m="${esc(m.id)}"><span><strong>${esc(m.title)}</strong><small>${esc([m.alt, m.year, m.format, m.genre].filter(Boolean).join(' · '))}</small></span><span>${m.lent ? `<span class="lent">Lent to ${esc(m.lent)}</span>` : ''}<span class="at" style="display:block">${esc(pname(m) || 'No place yet')}</span><small>${esc(m.spot)}</small></span></button>${selecting ? '' : seenButton(m)}${imdbUrl(m.imdb) ? `<a class="imdb" href="${imdbUrl(m.imdb)}" target="_blank" rel="noopener">IMDb</a>` : ''}</li>`).join('') + `</ul>${a.length > shown ? '<button data-a="more">Show more</button>' : ''}`;
 }
 const emptyHtml = `<div class="empty"><div><h2>The shelves are empty</h2><p>Start with one shelf. Give the place a name, such as “Living room, TV cabinet”, then add what is on it.</p><div><button class="go" data-a="bulk">Add a whole shelf</button><button data-a="one">Add one movie</button></div></div><div class="rack" aria-hidden="true">${[2, 0, 4, 1, 3, 5, 7, 6].map((c, i) => `<span class="spine c${c} ${i % 3 === 1 ? 'vhs' : i % 4 === 2 ? 'blu' : ''}"></span>`).join('')}</div></div>`;
 function render() {
-  const any = movies.length > 0, filt = $('q').value.trim() || S.lent || S.place || S.format || S.genre, asList = selecting || filt || S.view === 'list', onMap = S.view === 'map' && !selecting && !dead && ready;
+  const any = movies.length > 0, filt = $('q').value.trim() || S.lent || S.place || S.format || S.genre || S.seen, asList = selecting || filt || S.view === 'list', onMap = S.view === 'map' && !selecting && !dead && ready;
   if (dead) $('sum').textContent = dead;
   else if (!ready && !any) $('sum').textContent = 'Opening the collection…';
   else { const l = movies.filter(m => m.lent).length; $('sum').textContent = movies.length + (movies.length === 1 ? ' movie' : ' movies') + ' in ' + (places?.size || 0) + (places?.size === 1 ? ' place' : ' places') + (l ? ', ' + l + ' lent out' : '') }
-  $('bar').hidden = !ready || !!dead || (!any && !places.size && !plan && S.view !== 'map'); for (const i of ['fPlace', 'fFormat', 'fGenre', 'lentBtn']) $(i).hidden = !any; $('foot').hidden = !user && (!ready || !!dead); $('csvBtn').hidden = $('placesBtn').hidden = !any && !places?.size; $('impBtn').hidden = !ready || !!dead; $('outBtn').hidden = !user; $('who').textContent = user ? 'Signed in as ' + user.email : cloud ? '' : 'Saved in this browser only';
+  $('bar').hidden = !ready || !!dead || (!any && !places.size && !plan && S.view !== 'map'); for (const i of ['fPlace', 'fFormat', 'fGenre', 'fSeen', 'lentBtn']) $(i).hidden = !any; $('foot').hidden = !user && (!ready || !!dead); $('csvBtn').hidden = $('placesBtn').hidden = !any && !places?.size; $('impBtn').hidden = !ready || !!dead; $('outBtn').hidden = !user; $('who').textContent = user ? 'Signed in as ' + user.email : cloud ? '' : 'Saved in this browser only';
   $('addBtn').disabled = $('bulkBtn').disabled = !db || dead;
   fill($('fPlace'), opt('', 'All places') + plist().map(p => opt(p.id, p.name)).join('') + opt('-', 'No place yet')); $('fPlace').value = S.place;
   fill($('fFormat'), opt('', 'All formats') + uniq('format').map(x => opt(x, x)).join('')); $('fFormat').value = S.format;
-  fill($('fGenre'), opt('', 'All genres') + uniq('genre').map(x => opt(x, x)).join('')); $('fGenre').value = S.genre; $('sort').value = S.sort;
+  fill($('fGenre'), opt('', 'All genres') + uniq('genre').map(x => opt(x, x)).join('')); $('fGenre').value = S.genre; $('fSeen').value = S.seen || ''; $('sort').value = S.sort;
   $('vMap').setAttribute('aria-pressed', onMap); $('vShelf').setAttribute('aria-pressed', !asList && !onMap); $('vList').setAttribute('aria-pressed', !!asList && !onMap); $('sort').hidden = !asList || !any;
   $('lentBtn').setAttribute('aria-pressed', S.lent); $('lentBtn').style.cssText = S.lent ? 'background:var(--ink);color:var(--bg)' : '';
   for (const i of ['mPlace', 'bPlace', 'pickPlace']) placeOpts($(i));
@@ -187,8 +187,8 @@ $('planFile').onchange = async () => {
 
 /* list controls */
 $('q').oninput = () => { shown = 100; render() };
-for (const [i, k] of [['fPlace', 'place'], ['fFormat', 'format'], ['fGenre', 'genre'], ['sort', 'sort']]) $(i).onchange = e => { S[k] = e.target.value; shown = 100; render() };
-const clear = () => { $('q').value = ''; Object.assign(S, { lent: false, place: '', format: '', genre: '' }); shown = 100 };
+for (const [i, k] of [['fPlace', 'place'], ['fFormat', 'format'], ['fGenre', 'genre'], ['fSeen', 'seen'], ['sort', 'sort']]) $(i).onchange = e => { S[k] = e.target.value; shown = 100; render() };
+const clear = () => { $('q').value = ''; Object.assign(S, { lent: false, place: '', format: '', genre: '', seen: '' }); shown = 100 };
 const setView = v => { S.view = v; if (v === 'shelf') { clear(); selecting = false; picked.clear() } try { localStorage.setItem('view', v) } catch { } render() };
 $('vShelf').onclick = () => setView('shelf'); $('vList').onclick = () => setView('list'); $('vMap').onclick = () => setView('map');
 $('lentBtn').onclick = () => { S.lent = !S.lent; render() };
@@ -215,7 +215,7 @@ const showNew = p => { $(p + 'NewL').hidden = $(p + 'Place').value !== '+'; queu
 for (const p of ['m', 'b']) $(p + 'Place').onchange = () => { showNew(p); $(p + 'Spot').value = ''; if (!$(p + 'NewL').hidden) $(p + 'New').focus() };
 const setPlace = (p, v) => { placeOpts($(p + 'Place')); $(p + 'Place').value = v === '+' || places?.has(v) ? v : ''; $(p + 'New').value = ''; showNew(p) };
 function openMovie(m) {
-  editing = m?.id || null; $('mH').textContent = m ? 'Movie details' : 'Add a movie';
+  aimSeen(); editing = m?.id || null; $('mH').textContent = m ? 'Movie details' : 'Add a movie';
   for (const k in F) $(F[k]).value = m?.[k] ?? (k === 'format' ? last.format : k === 'spot' && !m ? last.spot : '');
   if (!$('mFormat').value) $('mFormat').value = 'Other';
   setPlace('m', m ? m.place : last.place || (places?.size ? '' : '+'));
@@ -805,3 +805,23 @@ const aimImdb = () => { $('mImdbGo').href = imdbUrl($('mImdb').value) || 'https:
 for (const ev of ['pointerdown', 'focus', 'click']) $('mImdbGo').addEventListener(ev, aimImdb);
 const saveOne = $('mForm').onsubmit;
 $('mForm').onsubmit = e => { $('mImdb').value = imdbUrl($('mImdb').value); return saveOne(e); };
+
+
+/* seen or not: each account keeps its own answer on the film, in a field named after it */
+function seenKey() { return 'seen_' + (user?.email ? hash(user.email.toLowerCase()) : 'me'); }
+function aimSeen() {
+  for (const k in F) if (k.startsWith('seen_')) delete F[k];
+  F[seenKey()] = 'mSeen';
+}
+function seenButton(m) {
+  const on = Boolean(m[seenKey()]);
+  return `<button type="button" class="seen" data-seen="${esc(m.id)}" aria-pressed="${on}">${on ? 'Seen' : 'Not seen'}</button>`;
+}
+COLS.push(['Seen', { toString: seenKey }]);
+$('mSpots').insertAdjacentHTML('afterend', '<label><span>Have I seen it?</span><select id="mSeen"><option value="">Not seen</option><option value="yes">Seen</option></select></label>');
+$('view').addEventListener('click', async e => {
+  const b = e.target.closest('[data-seen]'), m = b && byId.get(b.dataset.seen); if (!m) return;
+  b.disabled = true;
+  try { await w(() => db.update('movies', m.id, { [seenKey()]: m[seenKey()] ? '' : 'yes' })); } catch (x) { toast(why(x)); }
+  b.disabled = false;
+});

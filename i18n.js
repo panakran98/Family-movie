@@ -87,7 +87,7 @@ const WORDS = {
     'Several films could match.': 'Ταιριάζουν πολλές ταινίες.', 'Choose yours under the title.': 'Διάλεξε τη δική σου κάτω από τον τίτλο.', 'Nothing was missing.': 'Δεν έλειπε τίποτα.', 'Every movie has its details.': 'Όλες οι ταινίες έχουν στοιχεία.',
     'Choose the right film for the others.': 'Διάλεξε τη σωστή ταινία για τις υπόλοιπες.', 'Press “Fill in missing details” for the rest.': 'Πάτησε «Συμπλήρωση στοιχείων που λείπουν» για τις υπόλοιπες.', 'The movies are saved, but without details.': 'Οι ταινίες αποθηκεύτηκαν, αλλά χωρίς στοιχεία.',
     // this file
-    'IMDb link': 'Σύνδεσμος IMDb', 'Open on IMDb': 'Άνοιγμα στο IMDb', 'Paste the film’s IMDb address': 'Επικόλλησε τη διεύθυνση της ταινίας στο IMDb', 'Theme': 'Εμφάνιση', 'Automatic theme': 'Αυτόματη εμφάνιση', 'Light theme': 'Φωτεινή εμφάνιση', 'Dark theme': 'Σκούρα εμφάνιση'
+    'Have I seen it?': 'Την έχω δει;', 'Seen': 'Την είδα', 'Not seen': 'Δεν την είδα', 'Seen or not': 'Είδα ή όχι', 'Filter by seen': 'Φίλτρο: αν την είδα', 'IMDb link': 'Σύνδεσμος IMDb', 'Open on IMDb': 'Άνοιγμα στο IMDb', 'Paste the film’s IMDb address': 'Επικόλλησε τη διεύθυνση της ταινίας στο IMDb', 'Theme': 'Εμφάνιση', 'Automatic theme': 'Αυτόματη εμφάνιση', 'Light theme': 'Φωτεινή εμφάνιση', 'Dark theme': 'Σκούρα εμφάνιση'
 };
 const RULES = [
     [/^(\d+) movies? in (\d+) places?(?:, (\d+) lent out)?$/, (_, a, b, c) => films(a) + ' σε ' + spots(b) + (c ? ', ' + some(c, 'δανεισμένη', 'δανεισμένες') : '')],

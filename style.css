@@ -177,3 +177,10 @@ option { background: light-dark(#fff, #2a111c); color: var(--ink); }
 /* IMDb links */
 .imdb { display: inline-flex; align-items: center; min-height: 44px; padding: 0 12px; flex: none; border: 1px solid var(--line); border-radius: 10px; color: var(--link); font-weight: 700; text-decoration: none; }
 .imdb:hover { border-color: currentColor; }
+
+
+/* seen or not */
+.seen { flex: none; display: inline-flex; align-items: center; gap: 6px; padding: 0 10px; margin-right: 8px; color: var(--soft); --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z'/%3E%3C/svg%3E"); }
+.seen::before { content: ""; width: 20px; height: 20px; background: currentColor; -webkit-mask: var(--icon) center / contain no-repeat; mask: var(--icon) center / contain no-repeat; }
+.seen[aria-pressed=true] { background: #6b1236; border-color: #6b1236; color: #fff; }
+@media (max-width: 600px) { .seen { width: 44px; padding: 0; font-size: 0; gap: 0; justify-content: center; } }
