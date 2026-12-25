@@ -10,8 +10,6 @@ My father has a passion for films. Over the years he bought countless DVDs, unti
 
 We wanted to put the collection in order, so I built this app. The goal is for every film to have its place, so that anyone in the family can find it in seconds.
 
-> Ο πατέρας μου έχει πάθος με τις ταινίες. Με τα χρόνια αγόρασε άπειρα DVD, που γέμισαν ράφια, ντουλάπια και στοίβες σε όλο το σπίτι. Επικρατούσε χάος και θέλαμε να τα τακτοποιήσουμε. Έτσι φτιάχτηκε αυτή η εφαρμογή.
-
 ## What it does
 
 - **Find a film** by title, actor, director, place or borrower. Greek works with or without accents.
