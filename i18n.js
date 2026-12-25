@@ -87,7 +87,7 @@ const WORDS = {
     'Several films could match.': 'Ταιριάζουν πολλές ταινίες.', 'Choose yours under the title.': 'Διάλεξε τη δική σου κάτω από τον τίτλο.', 'Nothing was missing.': 'Δεν έλειπε τίποτα.', 'Every movie has its details.': 'Όλες οι ταινίες έχουν στοιχεία.',
     'Choose the right film for the others.': 'Διάλεξε τη σωστή ταινία για τις υπόλοιπες.', 'Press “Fill in missing details” for the rest.': 'Πάτησε «Συμπλήρωση στοιχείων που λείπουν» για τις υπόλοιπες.', 'The movies are saved, but without details.': 'Οι ταινίες αποθηκεύτηκαν, αλλά χωρίς στοιχεία.',
     // this file
-    'Theme': 'Εμφάνιση', 'Automatic theme': 'Αυτόματη εμφάνιση', 'Light theme': 'Φωτεινή εμφάνιση', 'Dark theme': 'Σκούρα εμφάνιση'
+    'IMDb link': 'Σύνδεσμος IMDb', 'Open on IMDb': 'Άνοιγμα στο IMDb', 'Paste the film’s IMDb address': 'Επικόλλησε τη διεύθυνση της ταινίας στο IMDb', 'Theme': 'Εμφάνιση', 'Automatic theme': 'Αυτόματη εμφάνιση', 'Light theme': 'Φωτεινή εμφάνιση', 'Dark theme': 'Σκούρα εμφάνιση'
 };
 const RULES = [
     [/^(\d+) movies? in (\d+) places?(?:, (\d+) lent out)?$/, (_, a, b, c) => films(a) + ' σε ' + spots(b) + (c ? ', ' + some(c, 'δανεισμένη', 'δανεισμένες') : '')],
@@ -108,7 +108,7 @@ const RULES = [
     [/^Reading photo (\d+) of (\d+)\.$/, 'Διαβάζω τη φωτογραφία $1 από $2.'], [/^Reading (?:the photo|photo (\d+) of (\d+)): (\d+) titles? so far…$/, (_, a, b, n) => 'Διαβάζω τη φωτογραφία' + (a ? ' ' + a + ' από ' + b : '') + ': ' + titles(n) + ' μέχρι τώρα…'],
     [/^Found (\d+) titles?\.$/, (_, n) => (n === '1' ? 'Βρέθηκε ' : 'Βρέθηκαν ') + titles(n) + '.'], [/^Stopped after (\d+) titles?\.$/, (_, n) => 'Σταμάτησε στους ' + n + ' τίτλους.'], [/^The model stopped with an error: (.+)$/s, 'Το μοντέλο σταμάτησε με σφάλμα: $1'],
     [/^Check that it is running, that OLLAMA_ORIGINS allows (.+), and that the browser may use the local network\.$/, 'Έλεγξε ότι τρέχει, ότι το OLLAMA_ORIGINS επιτρέπει το $1 και ότι ο browser έχει άδεια για το τοπικό δίκτυο.'],
-    [/^Look up (\d+) movies?$/, (_, n) => 'Αναζήτηση: ' + films(n)], [/^Looking up (\d+) of (\d+)…$/, 'Αναζήτηση $1 από $2…'], [/^(\d+) movies? (?:has|have) no director and actors yet\.$/, (_, n) => films(n) + ' χωρίς σκηνοθέτη και ηθοποιούς.'],
+    [/^Look up (\d+) movies?$/, (_, n) => 'Αναζήτηση: ' + films(n)], [/^Looking up (\d+) of (\d+)…$/, 'Αναζήτηση $1 από $2…'], [/^(\d+) movies? (?:has|have) missing details\.$/, (_, n) => films(n) + ' με στοιχεία που λείπουν.'],
     [/^Filled in from TMDB: (.+)\. Check it, then save\.$/, 'Συμπληρώθηκε από το TMDB: $1. Έλεγξέ το και αποθήκευσε.'], [/^Filled in (\d+) of (\d+)\.$/, 'Συμπληρώθηκαν $1 από $2.'], [/^Details filled in for (\d+) of (\d+)\.$/, 'Συμπληρώθηκαν στοιχεία για $1 από $2.']
 ];
 const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
@@ -178,12 +178,15 @@ document.head.insertAdjacentHTML('beforeend', `<style>
 @media(prefers-color-scheme:dark){:root:not([data-theme]) #planImg{filter:brightness(.82)}}
 </style>`);
 document.querySelector('.top .in').insertAdjacentHTML('afterbegin', `<div class="prefs">
-  <select id="themePick" aria-label="Theme"><option value="auto">Automatic theme</option><option value="light">Light theme</option><option value="dark">Dark theme</option></select>
+  <button type="button" id="themePick" aria-label="Dark theme"></button>
   <button type="button" id="langBtn" data-own></button></div>`);
 const langBtn = document.getElementById('langBtn'), themePick = document.getElementById('themePick');
 function setTheme(t) { if (t === 'light' || t === 'dark') root.dataset.theme = t; else delete root.dataset.theme; }
-themePick.value = load('theme', 'auto'); setTheme(themePick.value);
-themePick.onchange = () => { keep('theme', themePick.value); setTheme(themePick.value); };
+setTheme(load('theme', 'auto'));
+themePick.onclick = () => {
+    const dark = root.dataset.theme ? root.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+    keep('theme', dark ? 'light' : 'dark'); setTheme(dark ? 'light' : 'dark');
+};
 function setLang() {
     root.lang = lang; document.title = lang === 'el' ? WORDS['Family movie shelf'] : 'Family movie shelf';
     langBtn.textContent = lang === 'el' ? 'English' : 'Ελληνικά'; langBtn.lang = lang === 'el' ? 'en' : 'el';

@@ -53,7 +53,7 @@ function shelves() {
 }
 function list() {
   const a = filtered(); if (!a.length) return `<p>No movie matches. ${$('q').value.trim() ? '<button data-a="new">Add “' + esc($('q').value.trim()) + '”</button> ' : ''}<button data-a="clear">Clear search and filters</button></p>`;
-  return `<p class="hint" style="margin-bottom:8px">${a.length} ${a.length === 1 ? 'movie' : 'movies'}</p><ul class="rows">` + a.slice(0, shown).map(m => `<li>${selecting ? `<input type="checkbox" data-c="${esc(m.id)}" aria-label="Select ${esc(m.title)}"${picked.has(m.id) ? ' checked' : ''}>` : ''}<button class="row" data-m="${esc(m.id)}"><span><strong>${esc(m.title)}</strong><small>${esc([m.alt, m.year, m.format, m.genre].filter(Boolean).join(' · '))}</small></span><span>${m.lent ? `<span class="lent">Lent to ${esc(m.lent)}</span>` : ''}<span class="at" style="display:block">${esc(pname(m) || 'No place yet')}</span><small>${esc(m.spot)}</small></span></button></li>`).join('') + `</ul>${a.length > shown ? '<button data-a="more">Show more</button>' : ''}`;
+  return `<p class="hint" style="margin-bottom:8px">${a.length} ${a.length === 1 ? 'movie' : 'movies'}</p><ul class="rows">` + a.slice(0, shown).map(m => `<li>${selecting ? `<input type="checkbox" data-c="${esc(m.id)}" aria-label="Select ${esc(m.title)}"${picked.has(m.id) ? ' checked' : ''}>` : ''}<button class="row" data-m="${esc(m.id)}"><span><strong>${esc(m.title)}</strong><small>${esc([m.alt, m.year, m.format, m.genre].filter(Boolean).join(' · '))}</small></span><span>${m.lent ? `<span class="lent">Lent to ${esc(m.lent)}</span>` : ''}<span class="at" style="display:block">${esc(pname(m) || 'No place yet')}</span><small>${esc(m.spot)}</small></span></button>${imdbUrl(m.imdb) ? `<a class="imdb" href="${imdbUrl(m.imdb)}" target="_blank" rel="noopener">IMDb</a>` : ''}</li>`).join('') + `</ul>${a.length > shown ? '<button data-a="more">Show more</button>' : ''}`;
 }
 const emptyHtml = `<div class="empty"><div><h2>The shelves are empty</h2><p>Start with one shelf. Give the place a name, such as “Living room, TV cabinet”, then add what is on it.</p><div><button class="go" data-a="bulk">Add a whole shelf</button><button data-a="one">Add one movie</button></div></div><div class="rack" aria-hidden="true">${[2, 0, 4, 1, 3, 5, 7, 6].map((c, i) => `<span class="spine c${c} ${i % 3 === 1 ? 'vhs' : i % 4 === 2 ? 'blu' : ''}"></span>`).join('')}</div></div>`;
 function render() {
@@ -679,13 +679,13 @@ async function filmDetails(id, title) {
   const alt = isGreek(title) ? f.title : greek || f.original_title;
   return {
     official: isGreek(title) ? greek : f.title, year: yearOf(f), genre: genre || '',
-    people: [...new Set([...directors, ...cast])].join(', ').slice(0, 300), alt: alt && norm(alt) !== norm(title) ? alt.slice(0, 200) : ''
+    imdb: imdbUrl(f.imdb_id), people: [...new Set([...directors, ...cast])].join(', ').slice(0, 300), alt: alt && norm(alt) !== norm(title) ? alt.slice(0, 200) : ''
   };
 }
 async function saveDetails(m, film) {
   const f = await filmDetails(film.id, m.title), now = byId.get(m.id), patch = {};
   if (!now) return;
-  for (const k of ['year', 'genre', 'people', 'alt']) if (!now[k] && f[k]) patch[k] = f[k];
+  for (const k of ['year', 'genre', 'people', 'alt', 'imdb']) if (!now[k] && f[k]) patch[k] = f[k];
   // TROY becomes Troy
   if (now.title === now.title.toUpperCase() && f.official && norm(f.official) === norm(now.title)) patch.title = f.official;
   if (Object.keys(patch).length) await w(() => db.update('movies', m.id, patch));
@@ -710,7 +710,7 @@ $('mFill').onclick = async () => {
 async function fillForm(id, title) {
   const f = await filmDetails(id, title); let n = 0;
   if ($('mTitle').value.trim() !== title) return;
-  for (const k of ['year', 'genre', 'people', 'alt']) if (f[k] && !$(F[k]).value.trim()) { $(F[k]).value = f[k]; n++; }
+  for (const k of ['year', 'genre', 'people', 'alt', 'imdb']) if (f[k] && !$(F[k]).value.trim()) { $(F[k]).value = f[k]; n++; }
   if (title === title.toUpperCase() && f.official && norm(f.official) === norm(title)) $('mTitle').value = f.official;
   $('mPick').innerHTML = '';
   $('mHint').textContent = n ? 'Filled in from TMDB: ' + (f.official || title) + (f.year ? ' (' + f.year + ')' : '') + '. Check it, then save.' : 'Nothing was missing.';
@@ -722,7 +722,7 @@ $('mPick').onclick = async e => {
 for (const [el, ev] of [['mDlg', 'close'], ['mForm', 'submit'], ['mTitle', 'input']]) $(el).addEventListener(ev, () => { $('mPick').innerHTML = ''; });
 
 /* all movies without details */
-const incomplete = () => movies.filter(m => !m.people);
+const incomplete = () => movies.filter(m => !m.people || !m.imdb);
 async function lookUp(list, progress = () => { }) {
   let n = 0, ok = 0; const missing = [];
   const r = await pool(list, async m => {
@@ -748,7 +748,7 @@ async function openDetails(newKey) {
   const key = await getKey(), ask = newKey === true || !key, n = incomplete().length;
   $('dtKeyBox').hidden = !ask; $('dtNew').hidden = ask; $('dtKey').value = '';
   $('dtGo').textContent = ask ? 'Save key' : 'Look up ' + n + (n === 1 ? ' movie' : ' movies'); $('dtGo').disabled = !ask && !n;
-  if (!ask) $('dtMsg').textContent = n ? n + (n === 1 ? ' movie has' : ' movies have') + ' no director and actors yet.' : 'Every movie has its details.';
+  if (!ask) $('dtMsg').textContent = n ? n + (n === 1 ? ' movie has' : ' movies have') + ' missing details.' : 'Every movie has its details.';
 }
 $('dtBtn').onclick = () => openDetails(); $('dtNew').onclick = () => openDetails(true); $('dtClose').onclick = () => $('dtDlg').close();
 $('dtForm').onsubmit = async e => {
@@ -791,3 +791,17 @@ $('bForm').onsubmit = async e => {
     toast('Details filled in for ' + r.ok + ' of ' + fresh.length + '.' + (left ? ' Press “Fill in missing details” for the rest.' : ''));
   } catch (x) { toast('The movies are saved, but without details. ' + whyNot(x)); } finally { looking = false; }
 };
+
+
+/* IMDb link: kept as a full address, and opened only if it holds a real IMDb code */
+const imdbUrl = v => { const id = String(v || '').match(/tt\d{7,}/)?.[0]; return id ? 'https://www.imdb.com/title/' + id + '/' : ''; };
+F.imdb = 'mImdb';
+COLS.push(['IMDb', 'imdb']);
+$('mNotes').closest('label').insertAdjacentHTML('beforebegin', `<label class="w"><span>IMDb link</span><input id="mImdb" maxlength="300" autocomplete="off" inputmode="url"
+  pattern=".*tt[0-9]{7,}.*" title="Paste the film’s IMDb address" placeholder="https://www.imdb.com/title/tt0332452/"></label>
+  <p class="w" style="margin:0"><a class="imdb" id="mImdbGo" href="https://www.imdb.com/" target="_blank" rel="noopener">Open on IMDb</a></p>`);
+// With no link yet, it searches IMDb for the title, so that the right address can be copied from there.
+const aimImdb = () => { $('mImdbGo').href = imdbUrl($('mImdb').value) || 'https://www.imdb.com/find/?s=tt&q=' + encodeURIComponent($('mTitle').value.trim()); };
+for (const ev of ['pointerdown', 'focus', 'click']) $('mImdbGo').addEventListener(ev, aimImdb);
+const saveOne = $('mForm').onsubmit;
+$('mForm').onsubmit = e => { $('mImdb').value = imdbUrl($('mImdb').value); return saveOne(e); };

@@ -172,3 +172,8 @@ option { background: light-dark(#fff, #2a111c); color: var(--ink); }
   option:checked { background: #6b1236; color: #fff; font-weight: 600; }
   option::checkmark { display: none; }
 }
+
+
+/* IMDb links */
+.imdb { display: inline-flex; align-items: center; min-height: 44px; padding: 0 12px; flex: none; border: 1px solid var(--line); border-radius: 10px; color: var(--link); font-weight: 700; text-decoration: none; }
+.imdb:hover { border-color: currentColor; }
