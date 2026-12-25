@@ -1,6 +1,6 @@
 // Keeps a copy of the app on the device so that it opens without a connection.
 // Online, the newest files are used, so an update on GitHub shows up by itself.
-const CACHE = 'family-movie-shelf-1';
+const CACHE = 'family-movie-shelf-2';
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'store.js', 'config.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png',
   'vendor/firebase-app.js', 'vendor/firebase-auth.js', 'vendor/firebase-firestore.js',
@@ -18,7 +18,7 @@ self.addEventListener('fetch', e => {
     const cache = await caches.open(CACHE), saved = await cache.match(request, { ignoreSearch: true });
     const net = fetch(request).then(r => { if (r.ok) cache.put(request, r.clone()); return r; });
     if (!saved) return net;
-    net.catch(() => {});
+    net.catch(() => { });
     return Promise.race([net, new Promise(ok => setTimeout(() => ok(saved), 3000))]).catch(() => saved);
   })());
 });

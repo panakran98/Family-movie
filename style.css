@@ -29,7 +29,7 @@ input:not([type=checkbox]),select,textarea{width:100%;min-height:44px;border:1px
 @media(max-width:600px){.find input{flex-basis:100%}.find button{flex:1}}
 .bar{display:flex;flex-wrap:wrap;gap:8px;padding-block:16px;align-items:center}
 .bar select{width:auto;flex:1 1 130px;max-width:230px}
-.seg{display:flex}.seg button{border-radius:0}.seg button:first-child{border-radius:6px 0 0 6px}.seg button:last-child{border-radius:0 6px 6px 0;border-left:0}
+.seg{display:flex}.seg button{border-radius:0}.seg button:first-child{border-radius:6px 0 0 6px}.seg button+button{border-left:0}.seg button:last-child{border-radius:0 6px 6px 0}
 .seg [aria-pressed=true]{background:var(--ink);color:var(--bg)}
 .sp{flex:1}
 #note{background:var(--go);color:var(--goink);padding:10px 14px;border-radius:6px;margin-top:16px}
@@ -76,3 +76,22 @@ label>span{display:block;font-weight:600;font-size:15px;margin-bottom:3px}
 .signin{max-width:46ch;padding-block:28px 60px}.signin h2{font-size:34px}
 .foot span{align-self:center;color:var(--soft);overflow-wrap:anywhere}
 @supports(padding:max(0px)){.top{padding-top:max(16px,env(safe-area-inset-top))}}
+
+/* map */
+.mapbar{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}.mapbar input{flex:1 1 200px;width:auto}
+#mapHint{margin:0 0 10px}
+#mapBox{overflow:auto;border:1px solid var(--line);border-radius:6px;background:#fff;margin-bottom:12px;max-height:85vh}
+#plan{position:relative;max-width:none}#hasPlan{max-width:900px}
+#planImg{display:block;width:100%;height:100%;user-select:none;-webkit-user-select:none}
+.spot{position:absolute;min-height:0;padding:0;border:2px solid #6b1236;border-radius:3px;background:#ffd43be6;color:#260a16;font:600 13px/1.1 "Sofia Sans Condensed","Arial Narrow",sans-serif;display:grid;place-items:center;overflow:visible}
+.spot::after{content:"";position:absolute;inset:-9px}
+.spot span{max-width:100%;max-height:100%;overflow:hidden;padding:0 3px;overflow-wrap:anywhere}
+.spot.num span{padding:0;overflow:visible;font-size:12px;line-height:1}
+.spot.tall span{writing-mode:vertical-rl;padding:3px 0}
+.spot.sel{background:#6b1236;color:#fff;z-index:2}.spot.dim{opacity:.35}.spot.hit{box-shadow:0 0 0 4px #c2185b;z-index:1}
+.spot:focus-visible{outline:3px solid #c2185b;outline-offset:2px}
+.spot i{display:none}
+.edit .spot{cursor:move;touch-action:none;z-index:1}.edit .spot.sel{z-index:3}
+.edit .spot.sel i{display:block;position:absolute;z-index:1;right:-15px;bottom:-15px;width:26px;height:26px;border-radius:50%;background:#fff;border:4px solid #c2185b;cursor:nwse-resize;touch-action:none}
+#chips{margin-bottom:16px}#chips div{display:flex;flex-wrap:wrap;gap:8px}#chips p{margin:12px 0 6px}
+.chip{text-align:left;overflow-wrap:anywhere}.chip b{color:var(--soft);margin-left:4px}.chip.sel{background:#6b1236;color:#fff;border-color:#6b1236}.chip.sel b{color:#fff}.chip.dim{opacity:.5}

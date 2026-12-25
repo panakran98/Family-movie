@@ -1,83 +1,155 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Family movie shelf</title>
-<meta name="description" content="What movies we have, and where they are in the house">
-<meta name="robots" content="noindex">
-<meta name="theme-color" content="#6b1236">
-<link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" href="icons/icon-192.png">
-<link rel="apple-touch-icon" href="icons/icon-192.png">
-<link rel="stylesheet" href="style.css">
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+    <title>Family movie shelf</title>
+    <meta name="description" content="What movies we have, and where they are in the house">
+    <meta name="robots" content="noindex">
+    <meta name="theme-color" content="#6b1236">
+    <link rel="manifest" href="manifest.webmanifest">
+    <link rel="icon" href="icons/icon-192.png">
+    <link rel="apple-touch-icon" href="icons/icon-192.png">
+    <link rel="stylesheet" href="style.css">
 </head>
+
 <body>
-<header class="top"><div class="in"><h1>Family movie shelf</h1><p id="sum" role="status">Opening the collection…</p></div></header>
-<div class="find"><div class="in">
-<input id="q" type="search" placeholder="Which movie are you looking for?" aria-label="Search movies" autocomplete="off">
-<button class="go" id="addBtn">Add a movie</button><button id="bulkBtn">Add many</button>
-</div></div>
+    <header class="top">
+        <div class="in">
+            <h1>Family movie shelf</h1>
+            <p id="sum" role="status">Opening the collection…</p>
+        </div>
+    </header>
+    <div class="find">
+        <div class="in">
+            <input id="q" type="search" placeholder="Which movie are you looking for?" aria-label="Search movies"
+                autocomplete="off">
+            <button class="go" id="addBtn">Add a movie</button><button id="bulkBtn">Add many</button>
+        </div>
+    </div>
 
-<main class="in">
-<p id="note" role="status" hidden></p>
-<div class="bar" id="bar" hidden>
-<div class="seg" role="group" aria-label="View"><button id="vShelf">Shelves</button><button id="vList">List</button></div>
-<select id="fPlace" aria-label="Filter by place"></select>
-<select id="fFormat" aria-label="Filter by format"></select>
-<select id="fGenre" aria-label="Filter by genre"></select>
-<select id="sort" aria-label="Sort the list"><option value="title">Title A–Z</option><option value="added">Newest added</option><option value="year">Newest film</option></select>
-<button id="lentBtn" aria-pressed="false">Lent out</button>
-<button id="selBtn">Select</button>
-</div>
-<div id="view"></div>
-<div class="foot" id="foot" hidden><button id="placesBtn">Edit places</button><button id="csvBtn" hidden>Download list (CSV)</button><button id="impBtn">Import list (CSV)</button><input id="impFile" type="file" accept=".csv,text/csv" hidden><button id="outBtn" hidden>Sign out</button><span id="who"></span></div>
-</main>
-<div id="pick" hidden><div class="in"><strong id="pickN"></strong><select id="pickPlace" aria-label="Move to place"></select><button class="go" id="pickMove">Move</button><button id="pickDel">Delete</button><button id="pickEnd">Done</button></div></div>
+    <main class="in">
+        <p id="note" role="status" hidden></p>
+        <div class="bar" id="bar" hidden>
+            <div class="seg" role="group" aria-label="View"><button id="vShelf">Shelves</button><button
+                    id="vList">List</button><button id="vMap">Map</button></div>
+            <select id="fPlace" aria-label="Filter by place"></select>
+            <select id="fFormat" aria-label="Filter by format"></select>
+            <select id="fGenre" aria-label="Filter by genre"></select>
+            <select id="sort" aria-label="Sort the list">
+                <option value="title">Title A–Z</option>
+                <option value="added">Newest added</option>
+                <option value="year">Newest film</option>
+            </select>
+            <button id="lentBtn" aria-pressed="false">Lent out</button>
+            <button id="selBtn">Select</button>
+        </div>
+        <section id="map" aria-label="Map of the house" hidden>
+            <div id="noPlan" class="signin">
+                <h2>Put the house on a map</h2>
+                <p>Choose a picture of your floor plan. Then add your places on it and tap one to see its movies.</p>
+                <button class="go" id="planAdd">Choose a floor plan</button>
+            </div>
+            <div id="hasPlan">
+                <div class="mapbar"><button id="mapEdit" aria-pressed="false">Edit map</button><button id="zOut"
+                        aria-label="Zoom out">−</button><button id="zIn" aria-label="Zoom in">+</button><button
+                        id="planChange">Change floor plan</button></div>
+                <form class="mapbar" id="npForm"><input id="npName" maxlength="80" required
+                        aria-label="Name of the new place" placeholder="New place, such as Bedroom bookcase"><button
+                        class="go">Add place</button></form>
+                <p class="hint" id="mapHint">Drag a place to move it. Drag its corner to change its size.</p>
+                <div id="mapBox">
+                    <div id="plan"><img id="planImg" alt="Floor plan" draggable="false">
+                        <div id="spots"></div>
+                    </div>
+                </div>
+                <form class="mapbar" id="spotBar"><input id="spotName" maxlength="80" required
+                        aria-label="Name of the selected place"><button>Rename</button><button type="button"
+                        id="spotOff">Take off map</button><button type="button" id="spotDel">Delete place</button>
+                </form>
+            </div>
+            <div id="chips"></div>
+            <input id="planFile" type="file" accept="image/*,.svg" hidden>
+        </section>
+        <div id="view"></div>
+        <div class="foot" id="foot" hidden><button id="placesBtn">Edit places</button><button id="csvBtn"
+                hidden>Download list (CSV)</button><button id="impBtn">Import list (CSV)</button><input id="impFile"
+                type="file" accept=".csv,text/csv" hidden><button id="outBtn" hidden>Sign out</button><span
+                id="who"></span></div>
+    </main>
+    <div id="pick" hidden>
+        <div class="in"><strong id="pickN"></strong><select id="pickPlace" aria-label="Move to place"></select><button
+                class="go" id="pickMove">Move</button><button id="pickDel">Delete</button><button
+                id="pickEnd">Done</button></div>
+    </div>
 
-<dialog id="mDlg" aria-labelledby="mH"><form id="mForm">
-<h2 id="mH">Add a movie</h2>
-<div class="g">
-<label class="w"><span>Title</span><input id="mTitle" required maxlength="200" autocomplete="off"></label>
-<p class="warn w" id="mDup" hidden></p>
-<label><span>Where is it?</span><select id="mPlace"></select></label>
-<label id="mNewL" hidden><span>Name of the new place</span><input id="mNew" maxlength="80" placeholder="Living room, TV cabinet"></label>
-<label><span>Exact spot</span><input id="mSpot" maxlength="80" placeholder="Shelf 2, left side"></label>
-<label><span>Format</span><select id="mFormat"></select></label>
-<label><span>Year</span><input id="mYear" inputmode="numeric" pattern="(18|19|20)[0-9]{2}" title="Four digits, such as 1994" maxlength="4"></label>
-<label class="w"><span>Title in another language</span><input id="mAlt" maxlength="200" autocomplete="off"></label>
-<label><span>Genre</span><input id="mGenre" list="genres" maxlength="60"></label>
-<label><span>Director and actors</span><input id="mPeople" maxlength="300"></label>
-<label><span>Bought from</span><input id="mClub" list="clubs" maxlength="80" placeholder="Name of the video club"></label>
-<label><span>Lent to</span><input id="mLent" maxlength="80"></label>
-<label class="w"><span>Notes</span><textarea id="mNotes" rows="2" maxlength="1000"></textarea></label>
-</div>
-<p class="hint" id="mHint"></p>
-<div class="act"><button class="go" id="mSave">Save</button><button type="button" id="mDel">Delete</button><button type="button" id="mClose">Close</button></div>
-</form></dialog>
-<datalist id="genres"></datalist><datalist id="clubs"></datalist>
+    <dialog id="mDlg" aria-labelledby="mH">
+        <form id="mForm">
+            <h2 id="mH">Add a movie</h2>
+            <div class="g">
+                <label class="w"><span>Title</span><input id="mTitle" required maxlength="200"
+                        autocomplete="off"></label>
+                <p class="warn w" id="mDup" hidden></p>
+                <label><span>Where is it?</span><select id="mPlace"></select></label>
+                <label id="mNewL" hidden><span>Name of the new place</span><input id="mNew" maxlength="80"
+                        placeholder="Living room, TV cabinet"></label>
+                <label><span>Exact spot</span><input id="mSpot" maxlength="80" placeholder="Shelf 2, left side"></label>
+                <label><span>Format</span><select id="mFormat"></select></label>
+                <label><span>Year</span><input id="mYear" inputmode="numeric" pattern="(18|19|20)[0-9]{2}"
+                        title="Four digits, such as 1994" maxlength="4"></label>
+                <label class="w"><span>Title in another language</span><input id="mAlt" maxlength="200"
+                        autocomplete="off"></label>
+                <label><span>Genre</span><input id="mGenre" list="genres" maxlength="60"></label>
+                <label><span>Director and actors</span><input id="mPeople" maxlength="300"></label>
+                <label><span>Bought from</span><input id="mClub" list="clubs" maxlength="80"
+                        placeholder="Name of the video club"></label>
+                <label><span>Lent to</span><input id="mLent" maxlength="80"></label>
+                <label class="w"><span>Notes</span><textarea id="mNotes" rows="2" maxlength="1000"></textarea></label>
+            </div>
+            <p class="hint" id="mHint"></p>
+            <div class="act"><button class="go" id="mSave">Save</button><button type="button" id="mMap">Show on
+                    map</button><button type="button" id="mDel">Delete</button><button type="button"
+                    id="mClose">Close</button></div>
+        </form>
+    </dialog>
+    <datalist id="genres"></datalist><datalist id="clubs"></datalist>
 
-<dialog id="bDlg" aria-labelledby="bH"><form id="bForm">
-<h2 id="bH">Add many movies</h2>
-<div class="g">
-<label><span>Where are they?</span><select id="bPlace"></select></label>
-<label id="bNewL" hidden><span>Name of the new place</span><input id="bNew" maxlength="80" placeholder="Living room, TV cabinet"></label>
-<label><span>Exact spot</span><input id="bSpot" maxlength="80" placeholder="Shelf 2, left side"></label>
-<label><span>Format</span><select id="bFormat"></select></label>
-<label class="w"><span>Titles, one per line</span><textarea id="bText" rows="9" placeholder="Cinema Paradiso (1988)&#10;Zorba the Greek (1964)"></textarea></label>
-<p class="hint w" style="margin:0">On a phone, Google Lens can copy the text from a photo of the shelf. Paste it here and tidy it up.</p>
-<label class="ck w"><input type="checkbox" id="bSkip" checked>Skip titles already in the collection</label>
-</div>
-<p class="hint" id="bCount" role="status"></p>
-<div class="act"><button class="go" id="bSave">Add movies</button><button type="button" id="bClose">Close</button></div>
-</form></dialog>
+    <dialog id="bDlg" aria-labelledby="bH">
+        <form id="bForm">
+            <h2 id="bH">Add many movies</h2>
+            <div class="g">
+                <label><span>Where are they?</span><select id="bPlace"></select></label>
+                <label id="bNewL" hidden><span>Name of the new place</span><input id="bNew" maxlength="80"
+                        placeholder="Living room, TV cabinet"></label>
+                <label><span>Exact spot</span><input id="bSpot" maxlength="80" placeholder="Shelf 2, left side"></label>
+                <label><span>Format</span><select id="bFormat"></select></label>
+                <label class="w"><span>Titles, one per line</span><textarea id="bText" rows="9"
+                        placeholder="Cinema Paradiso (1988)&#10;Zorba the Greek (1964)"></textarea></label>
+                <p class="hint w" style="margin:0">On a phone, Google Lens can copy the text from a photo of the shelf.
+                    Paste it here and tidy it up.</p>
+                <label class="ck w"><input type="checkbox" id="bSkip" checked>Skip titles already in the
+                    collection</label>
+            </div>
+            <p class="hint" id="bCount" role="status"></p>
+            <div class="act"><button class="go" id="bSave">Add movies</button><button type="button"
+                    id="bClose">Close</button></div>
+        </form>
+    </dialog>
 
-<dialog id="pDlg" aria-labelledby="pH"><form id="pForm"><h2 id="pH">Places in the house</h2>
-<div id="pList"></div>
-<div class="pl"><input id="pNew" maxlength="80" aria-label="New place" placeholder="Bedroom, white bookcase"><button class="go" id="pAdd">Add</button></div>
-<p class="hint">Rename a place and every movie in it follows. If you delete one, its movies stay in the collection under “No place yet”.</p>
-<div class="act"><button type="button" id="pClose">Close</button></div></form></dialog>
-<div id="toast" popover="manual" role="status"><span id="tMsg"></span><button id="tUndo">Undo</button></div>
-<script type="module" src="app.js"></script>
+    <dialog id="pDlg" aria-labelledby="pH">
+        <form id="pForm">
+            <h2 id="pH">Places in the house</h2>
+            <div id="pList"></div>
+            <div class="pl"><input id="pNew" maxlength="80" aria-label="New place"
+                    placeholder="Bedroom, white bookcase"><button class="go" id="pAdd">Add</button></div>
+            <p class="hint">Rename a place and every movie in it follows. If you delete one, its movies stay in the
+                collection under “No place yet”.</p>
+            <div class="act"><button type="button" id="pClose">Close</button></div>
+        </form>
+    </dialog>
+    <div id="toast" popover="manual" role="status"><span id="tMsg"></span><button id="tUndo">Undo</button></div>
+    <script type="module" src="app.js"></script>
 </body>
+
 </html>
