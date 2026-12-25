@@ -612,3 +612,182 @@ $('bDlg').addEventListener('close', () => {
   if (fromList.length) { fromList = []; if (!busy) $('bText').value = ''; }
   tell(HELP);
 });
+
+
+
+// TMDB
+
+
+/* film details from TMDB (themoviedb.org): fills only the boxes that are empty.
+   The key is typed in the app and kept in the private database, never in this file. */
+const TMDB = 'https://api.themoviedb.org/3', KEYS = 'photos/_settings/keys';
+let tmdbKey = null, looking = false, unsure = [], filled = [];
+const isGreek = s => /[α-ω]/.test(norm(s));
+const yearOf = f => Number(String(f.release_date || '').slice(0, 4)) || null;
+const nameOf = f => f.title + (yearOf(f) ? ' (' + yearOf(f) + ')' : '');
+
+$('mSave').insertAdjacentHTML('afterend', '<button type="button" id="mFill">Fill in details</button>');
+$('mDup').insertAdjacentHTML('afterend', '<div class="w spots" id="mPick" role="group" aria-label="Choose the right film"></div>');
+$('impBtn').insertAdjacentHTML('beforebegin', '<button id="dtBtn">Fill in missing details</button>');
+$('pDlg').insertAdjacentHTML('afterend', `<dialog id="dtDlg" aria-labelledby="dtH"><form id="dtForm">
+  <h2 id="dtH">Film details</h2>
+  <div id="dtKeyBox"><label><span>TMDB API key</span><input id="dtKey" autocomplete="off" spellcheck="false" maxlength="600"></label>
+  <p class="hint">Get a free key at themoviedb.org, under Settings, API. It is saved in your private database.</p></div>
+  <p id="dtMsg" role="status"></p><ul class="rows" id="dtList"></ul>
+  <p class="hint">Film data from <a href="https://www.themoviedb.org" target="_blank" rel="noopener">TMDB</a>. This product uses the TMDB API but is not endorsed or certified by TMDB.</p>
+  <div class="act"><button class="go" id="dtGo"></button><button type="button" id="dtNew">Change key</button><button type="button" id="dtClose">Close</button></div></form></dialog>`);
+
+function getKey() {
+  if (tmdbKey) return Promise.resolve(tmdbKey);
+  return new Promise(ok => {
+    let stop = null, over = false;
+    const end = v => { if (over) return; over = true; clearTimeout(t); tmdbKey = v; ok(v); setTimeout(() => stop?.(), 0); };
+    const t = setTimeout(() => end(''), 8000);
+    stop = db.watch(KEYS, (rows, sure) => { const k = rows.find(x => x.id === 'tmdb')?.data.key; if (k || sure) end(k || ''); }, () => end(''));
+  });
+}
+async function tmdb(path, params = {}, key = tmdbKey) {
+  const u = new URL(TMDB + path), token = key.length > 40;
+  for (const k in params) u.searchParams.set(k, params[k]);
+  if (!token) u.searchParams.set('api_key', key);
+  const r = await fetch(u, token ? { headers: { Authorization: 'Bearer ' + key } } : {});
+  if (!r.ok) throw { code: r.status === 401 ? 'tmdb-key' : 'tmdb' };
+  return r.json();
+}
+const whyNot = e => e?.code === 'tmdb-key' ? 'TMDB did not accept the key. Check it and try again.'
+  : e?.code === 'tmdb' || e instanceof TypeError ? 'TMDB can’t be reached. Try again in a while.' : why(e);
+
+/* returns the films it could be; sure is true when only one fits */
+async function findFilm(title, year) {
+  const ask = { query: title, include_adult: 'false', language: isGreek(title) ? 'el-GR' : 'en-US' };
+  let found = year ? (await tmdb('/search/movie', { ...ask, year })).results : [];
+  if (!found?.length) found = (await tmdb('/search/movie', ask)).results || [];
+  const t = norm(title), votes = f => f.vote_count || 0;
+  let same = found.filter(f => norm(f.title) === t || norm(f.original_title) === t);
+  if (year && same.some(f => Math.abs(yearOf(f) - year) <= 1)) same = same.filter(f => Math.abs(yearOf(f) - year) <= 1);
+  else if (year) return { sure: false, films: (same.length ? same : found).slice(0, 6) };
+  same.sort((a, b) => votes(b) - votes(a));
+  const known = same.filter(f => votes(f) >= votes(same[0]) / 100);
+  return { sure: known.length === 1, films: (known.length ? known : found).slice(0, 6) };
+}
+async function filmDetails(id, title) {
+  const f = await tmdb('/movie/' + id, { language: 'en-US', append_to_response: 'credits,translations' });
+  const directors = (f.credits?.crew || []).filter(p => p.job === 'Director').map(p => p.name);
+  const cast = (f.credits?.cast || []).slice(0, 5).map(p => p.name);
+  const greek = (f.translations?.translations || []).find(x => x.iso_639_1 === 'el')?.data?.title || (f.original_language === 'el' ? f.original_title : '');
+  const genre = (f.genres || []).map(g => ({ 'Science Fiction': 'Science fiction', Music: 'Musical' })[g.name] || g.name).find(g => g !== 'TV Movie');
+  const alt = isGreek(title) ? f.title : greek || f.original_title;
+  return {
+    official: isGreek(title) ? greek : f.title, year: yearOf(f), genre: genre || '',
+    people: [...new Set([...directors, ...cast])].join(', ').slice(0, 300), alt: alt && norm(alt) !== norm(title) ? alt.slice(0, 200) : ''
+  };
+}
+async function saveDetails(m, film) {
+  const f = await filmDetails(film.id, m.title), now = byId.get(m.id), patch = {};
+  if (!now) return;
+  for (const k of ['year', 'genre', 'people', 'alt']) if (!now[k] && f[k]) patch[k] = f[k];
+  // TROY becomes Troy
+  if (now.title === now.title.toUpperCase() && f.official && norm(f.official) === norm(now.title)) patch.title = f.official;
+  if (Object.keys(patch).length) await w(() => db.update('movies', m.id, patch));
+}
+
+/* one movie */
+$('mFill').onclick = async () => {
+  const title = $('mTitle').value.trim(); if (!title) { $('mTitle').focus(); return; }
+  if (!await getKey()) { $('mDlg').close(); openDetails(); return; }
+  $('mFill').disabled = true; $('mPick').innerHTML = ''; $('mHint').textContent = 'Searching TMDB…';
+  try {
+    const { sure, films } = await findFilm(title, Number($('mYear').value) || null);
+    if ($('mTitle').value.trim() !== title) return;
+    if (sure) await fillForm(films[0].id, title);
+    else if (!films.length) $('mHint').textContent = 'TMDB has no film with this title. Check the spelling.';
+    else {
+      $('mPick').innerHTML = films.map(f => `<button type="button" class="chip" data-id="${esc(f.id)}">${esc(nameOf(f))}</button>`).join('');
+      $('mHint').textContent = 'Several films could match. Choose yours under the title.'; $('mPick').scrollIntoView({ block: 'center' });
+    }
+  } catch (e) { $('mHint').textContent = whyNot(e); } finally { $('mFill').disabled = false; }
+};
+async function fillForm(id, title) {
+  const f = await filmDetails(id, title); let n = 0;
+  if ($('mTitle').value.trim() !== title) return;
+  for (const k of ['year', 'genre', 'people', 'alt']) if (f[k] && !$(F[k]).value.trim()) { $(F[k]).value = f[k]; n++; }
+  if (title === title.toUpperCase() && f.official && norm(f.official) === norm(title)) $('mTitle').value = f.official;
+  $('mPick').innerHTML = '';
+  $('mHint').textContent = n ? 'Filled in from TMDB: ' + (f.official || title) + (f.year ? ' (' + f.year + ')' : '') + '. Check it, then save.' : 'Nothing was missing.';
+}
+$('mPick').onclick = async e => {
+  const id = e.target.closest('button')?.dataset.id; if (!id) return;
+  try { await fillForm(id, $('mTitle').value.trim()); } catch (x) { $('mHint').textContent = whyNot(x); }
+};
+for (const [el, ev] of [['mDlg', 'close'], ['mForm', 'submit'], ['mTitle', 'input']]) $(el).addEventListener(ev, () => { $('mPick').innerHTML = ''; });
+
+/* all movies without details */
+const incomplete = () => movies.filter(m => !m.people);
+async function lookUp(list, progress = () => { }) {
+  let n = 0, ok = 0; const missing = [];
+  const r = await pool(list, async m => {
+    const { sure, films } = await findFilm(m.title, m.year);
+    if (sure) { await saveDetails(m, films[0]); ok++; filled.unshift(m.title + ' → ' + nameOf(films[0])); }
+    else if (films.length) unsure.push({ m, films });
+    else missing.push(m.title);
+    progress(++n);
+  });
+  if (r.err) throw r.err;
+  return { ok, missing };
+}
+function drawDetails(missing = []) {
+  $('dtList').innerHTML = unsure.map((u, i) => `<li style="display:block;padding:10px 0"><strong>${esc(u.m.title)}</strong> <small>${esc(where(u.m))}</small>
+    <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:6px">${u.films.map(f => `<button type="button" class="chip" data-u="${i}" data-id="${esc(f.id)}">${esc(nameOf(f))}</button>`).join('')}</div></li>`).join('')
+    + missing.map(t => `<li style="padding:10px 0"><span><strong>${esc(t)}</strong><br><small>Not found. Check the spelling.</small></span></li>`).join('')
+    + filled.slice(0, 200).map(t => `<li style="padding:8px 0"><small>${esc(t)}</small></li>`).join('');
+}
+async function openDetails(newKey) {
+  if (!$('dtDlg').open) $('dtDlg').showModal();
+  if (looking) return;
+  unsure = []; filled = []; drawDetails(); $('dtMsg').textContent = '';
+  const key = await getKey(), ask = newKey === true || !key, n = incomplete().length;
+  $('dtKeyBox').hidden = !ask; $('dtNew').hidden = ask; $('dtKey').value = '';
+  $('dtGo').textContent = ask ? 'Save key' : 'Look up ' + n + (n === 1 ? ' movie' : ' movies'); $('dtGo').disabled = !ask && !n;
+  if (!ask) $('dtMsg').textContent = n ? n + (n === 1 ? ' movie has' : ' movies have') + ' no director and actors yet.' : 'Every movie has its details.';
+}
+$('dtBtn').onclick = () => openDetails(); $('dtNew').onclick = () => openDetails(true); $('dtClose').onclick = () => $('dtDlg').close();
+$('dtForm').onsubmit = async e => {
+  e.preventDefault(); if (looking) return;
+  looking = true; $('dtGo').disabled = true; let next = null;
+  try {
+    if (!$('dtKeyBox').hidden) {
+      const key = $('dtKey').value.trim(); if (!key) return;
+      $('dtMsg').textContent = 'Checking the key…';
+      await tmdb('/configuration', {}, key);
+      await w(() => db.set(KEYS, 'tmdb', { key })); tmdbKey = key; next = openDetails;
+    } else {
+      const list = incomplete(); unsure = []; filled = [];
+      const r = await lookUp(list, n => { $('dtMsg').textContent = 'Looking up ' + n + ' of ' + list.length + '…'; });
+      drawDetails(r.missing);
+      $('dtMsg').textContent = 'Filled in ' + r.ok + ' of ' + list.length + '.' + (unsure.length ? ' Choose the right film for the others.' : '');
+    }
+  } catch (x) { drawDetails(); $('dtMsg').textContent = whyNot(x); }
+  finally { looking = false; $('dtGo').disabled = false; if (next) next(); }
+};
+$('dtList').onclick = async e => {
+  const b = e.target.closest('button'); if (!b || b.disabled) return;
+  const u = unsure[+b.dataset.u], film = u?.films.find(f => String(f.id) === b.dataset.id); if (!film) return;
+  b.disabled = true;
+  try { await saveDetails(u.m, film); unsure = unsure.filter(x => x !== u); filled.unshift(u.m.title + ' → ' + nameOf(film)); drawDetails(); }
+  catch (x) { b.disabled = false; $('dtMsg').textContent = whyNot(x); }
+};
+
+/* after “Add many”, look up the new movies by itself */
+const saveAndRead = $('bForm').onsubmit;
+$('bForm').onsubmit = async e => {
+  const before = new Set(byId.keys());
+  await saveAndRead(e);
+  if ($('bDlg').open || looking || !await getKey()) return;
+  await wait(800);
+  const fresh = incomplete().filter(m => !before.has(m.id)); if (!fresh.length) return;
+  looking = true; unsure = []; filled = [];
+  try {
+    const r = await lookUp(fresh), left = fresh.length - r.ok;
+    toast('Details filled in for ' + r.ok + ' of ' + fresh.length + '.' + (left ? ' Press “Fill in missing details” for the rest.' : ''));
+  } catch (x) { toast('The movies are saved, but without details. ' + whyNot(x)); } finally { looking = false; }
+};
