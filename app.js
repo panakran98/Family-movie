@@ -338,7 +338,7 @@ function open() {
   if (cloud) slow = setTimeout(() => say(navigator.onLine ? 'The collection is taking a while to load. What you see may be out of date.' : 'You are offline. Changes are kept on this device and sent when you are back online.'), 6000);
   // An empty answer that the server has not confirmed does not mean that the collection is empty.
   stops = [db.watch('places', (rows, ok) => { got('p', ok); if (ok || rows.length) { plan = rows.find(x => x.id === PLAN)?.data || null; places = new Map(rows.filter(x => x.id !== PLAN).map(x => [x.id, x.data])); if (!places.has(spot)) spot = ''; paint() } }, bad),
-  db.watch('movies', (rows, ok) => { got('m', ok); if (ok || rows.length) { places ??= new Map(); raw = rows.map(({ id, data: d }) => ({ ...d, id, title: String(d.title || 'Untitled'), d })); paint() } }, bad)];
+  db.watch('movies', (rows, ok) => { got('m', ok); if (ok || rows.length) { places ??= new Map(); raw = rows.map(({ id, data: d }) => ({ ...d, id, title: String(d.title || 'Untitled'), d })); paint() } }, bad), watchPhotos()];
 }
 async function start() {
   render();
@@ -406,3 +406,209 @@ for (const p of ['m', 'b']) {
   };
   $(p + 'Spot').oninput = $(p + 'New').oninput = () => drawSpots(p);
 }
+
+
+
+// ML
+
+/* shelf photos: any device can send them to a waiting list in the database;
+   a computer that runs Ollama reads the titles and then deletes the photos */
+const OLLAMA = 'http://127.0.0.1:11434';
+const PHONE = /iPhone|iPad|Android/i.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+const ASK = 'This photo shows film cases (DVD, Blu-ray or VHS), as spines or covers. Some text may be sideways. '
+  + 'List the title of every film you can read, from left to right and top to bottom. '
+  + 'Copy each title in the language printed on it, Greek or English. '
+  + 'Leave out studio names, actors, taglines and words such as DVD or VIDEO. Do not guess titles you cannot read.';
+let waiting = [], reading = null, sending = false, fromList = [];
+
+$('bText').closest('label').insertAdjacentHTML('beforebegin', `<div class="w">
+  <button type="button" id="phRead"${PHONE ? ' hidden' : ''}>Read photos on this computer</button>
+  <button type="button" id="phSend"${cloud ? '' : ' hidden'}>Send photos to the waiting list</button>
+  <input id="phReadFile" type="file" accept="image/*" multiple hidden><input id="phSendFile" type="file" accept="image/*" multiple hidden>
+  <p class="hint" id="phMsg" role="status"></p></div>`);
+$('note').insertAdjacentHTML('afterend', '<section id="phList" aria-label="Photos waiting to be read" hidden></section>');
+const tell = t => { $('phMsg').textContent = t; };
+const photos = n => n + (n === 1 ? ' photo' : ' photos');
+const HELP = 'First choose the place, spot and format above. Then photograph that one shelf.';
+tell(HELP);
+
+/* the waiting list: photos/ID says where the shelf is, photos/ID/image/jpg holds the picture */
+function watchPhotos() {
+  if (!cloud) return () => { };
+  return db.watch('photos', rows => { waiting = rows.map(x => ({ id: x.id, ...x.data })); drawWaiting(); }, e => {
+    waiting = []; drawWaiting();
+    if (e?.code === 'permission-denied' && user) tell('The waiting list needs the new “photos” line in your Firestore rules.');
+  });
+}
+function shelvesWaiting() {
+  const g = new Map();
+  for (const p of [...waiting].sort((a, b) => String(a.at).localeCompare(String(b.at)))) {
+    const k = [p.place, norm(p.spot), p.format].join('|');
+    if (!g.has(k)) g.set(k, []);
+    g.get(k).push(p);
+  }
+  return [...g.values()];
+}
+function drawWaiting() {
+  $('phList').hidden = !waiting.length || !user;
+  if (!ready) { if (waiting.length) setTimeout(drawWaiting, 400); return; }
+  $('phList').innerHTML = `<h2 style="font-size:24px;margin:16px 0 4px">${photos(waiting.length)} waiting to be read</h2>`
+    + (PHONE ? '<p class="hint">Open the app on the computer with Ollama to read them.</p>' : '')
+    + '<ul class="rows" style="margin-top:8px">' + shelvesWaiting().map((g, i) => `<li><span style="flex:1;padding:10px 4px"><strong>${esc(where(g[0]))}</strong><small style="display:block;color:var(--soft)">${photos(g.length)} · ${esc(g[0].format)} · sent by ${esc(g[0].by)}</small></span>`
+      + (PHONE ? '' : `<button class="go" data-read="${i}">Read</button>&nbsp;`) + `<button data-drop="${i}">Delete</button></li>`).join('') + '</ul>';
+}
+async function dropPhoto(id) {
+  await w(() => db.remove('photos/' + id + '/image', 'jpg'));
+  await w(() => db.remove('photos', id));
+}
+function getPhoto(id) {
+  return new Promise((ok, no) => {
+    let stop = () => { }, over = false;
+    const end = (f, v) => { if (over) return; over = true; clearTimeout(t); f(v); setTimeout(() => stop(), 0); };
+    const t = setTimeout(() => end(no, { code: 'missing' }), 30000);
+    stop = db.watch('photos/' + id + '/image', (rows, sure) => {
+      const src = rows[0]?.data?.src;
+      if (typeof src === 'string') end(ok, src.split(',')[1]); else if (sure) end(no, { code: 'missing' });
+    }, e => end(no, e));
+  });
+}
+$('phList').onclick = async e => {
+  const d = e.target.closest('button')?.dataset; if (!d) return;
+  const g = shelvesWaiting()[+(d.read ?? d.drop)]; if (!g) return;
+  if (d.drop !== undefined) {
+    if (e.target.dataset.sure === undefined) { e.target.dataset.sure = ''; e.target.textContent = 'Delete ' + photos(g.length) + '?'; return; }
+    try { for (const p of g) await dropPhoto(p.id); toast('Deleted ' + photos(g.length) + '.'); } catch (x) { toast(why(x)); }
+    return;
+  }
+  if ($('bText').value.trim()) { openBulk(); tell('Add or clear these titles first. Then press Read again.'); return; }
+  openBulk(); setPlace('b', g[0].place); $('bSpot').value = g[0].spot; $('bFormat').value = g[0].format; drawSpots('b');
+  const got = await read(g.map(p => ({ id: p.id, name: 'a waiting photo', get: () => getPhoto(p.id) })));
+  if ($('bDlg').open) fromList = got;
+};
+$('phSend').onclick = () => $('phSendFile').click();
+$('phSendFile').onchange = async () => {
+  const files = [...$('phSendFile').files]; $('phSendFile').value = '';
+  if (!files.length || sending) return;
+  sending = true; $('phSend').disabled = true;
+  const skipped = []; let sent = 0, slow = !navigator.onLine;
+  try {
+    const place = await getPlace('b'), about = { place, spot: $('bSpot').value.trim(), format: $('bFormat').value, by: user?.email || '' };
+    if (!place) { tell('Choose where these movies are first.'); return; }
+    remember(about);
+    for (const f of files) {
+      tell('Sending photo ' + (sent + skipped.length + 1) + ' of ' + files.length + '…');
+      let src; try { src = await toJpeg(f); } catch { skipped.push(f.name); continue; }
+      const id = newId(), t = Date.now();
+      await w(() => db.set('photos/' + id + '/image', 'jpg', { src }));
+      await w(() => db.set('photos', id, { ...about, at: new Date().toISOString() }));
+      if (Date.now() - t > 3900) slow = true;
+      sent++;
+    }
+    if (places?.has(place)) setPlace('b', place);
+    tell((slow ? photos(sent) + ' saved on this device. Keep the app open with a connection until they are sent.' : photos(sent) + ' sent.')
+      + ' You can choose the next shelf now.' + (skipped.length ? ' Could not open: ' + skipped.join(', ') + '.' : ''));
+  } catch (e) { tell(e?.code === 'permission-denied' ? 'Not sent. Add the new “photos” line to your Firestore rules.' : why(e)); }
+  finally { sending = false; $('phSend').disabled = false; }
+};
+
+/* reading */
+async function toJpeg(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const im = new Image(); im.src = url; await im.decode();
+    for (const [size, q] of [[1800, .88], [1800, .75], [1600, .7], [1300, .65]]) {
+      const k = Math.min(1, size / Math.max(im.naturalWidth, im.naturalHeight)), c = document.createElement('canvas');
+      c.width = Math.round(im.naturalWidth * k); c.height = Math.round(im.naturalHeight * k);
+      c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+      const src = c.toDataURL('image/jpeg', q);
+      if (src.length < 900000) return src;
+    }
+    throw 0;
+  } finally { URL.revokeObjectURL(url); }
+}
+async function findModel(signal) {
+  const r = await fetch(OLLAMA + '/api/tags', { signal });
+  if (!r.ok) throw { code: 'refused' };
+  const names = ((await r.json()).models || []).map(m => m.name);
+  const model = names.find(n => /qwen.*vl.*instruct/i.test(n)) || names.find(n => /vl|vision|gemma/i.test(n));
+  if (!model) throw { code: 'no-model' };
+  return model;
+}
+async function readTitles(model, image, signal, progress) {
+  const r = await fetch(OLLAMA + '/api/chat', {
+    method: 'POST', signal, headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      model, think: false, options: { temperature: 0, num_ctx: 8192, num_predict: 2000 },
+      format: { type: 'object', properties: { titles: { type: 'array', items: { type: 'string' } } }, required: ['titles'] },
+      messages: [{ role: 'user', content: ASK, images: [image] }]
+    })
+  });
+  if (!r.ok) throw { code: 'model', text: (await r.text()).slice(0, 200) };
+  const reader = r.body.pipeThrough(new TextDecoderStream()).getReader();
+  let rest = '', out = '';
+  for (; ;) {
+    const { value, done } = await reader.read();
+    rest += value || '';
+    const lines = rest.split('\n'); rest = done ? '' : lines.pop();
+    for (const line of lines) if (line.trim()) {
+      const part = JSON.parse(line);
+      if (part.error) throw { code: 'model', text: String(part.error).slice(0, 200) };
+      out += part.message?.content || '';
+    }
+    if (done) break;
+    progress(Math.max(0, Math.floor((out.match(/"/g) || []).length / 2) - 1));
+  }
+  let titles;
+  try { titles = JSON.parse(out).titles; }
+  catch { titles = [...out.replace(/^[^[]*\[/, '').matchAll(/"((?:[^"\\]|\\.)*)"/g)].map(m => JSON.parse('"' + m[1] + '"')); }
+  return [...new Set((titles || []).map(t => String(t).replace(/\s+/g, ' ').trim()).filter(Boolean))];
+}
+async function read(jobs) {
+  if (reading) return [];
+  const job = reading = new AbortController(), skipped = [], done = [];
+  let found = 0;
+  $('phRead').textContent = 'Stop reading'; $('phSend').disabled = true;
+  try {
+    tell('Looking for the model on this computer…');
+    const model = await findModel(job.signal);
+    for (const [i, x] of jobs.entries()) {
+      const at = jobs.length > 1 ? 'photo ' + (i + 1) + ' of ' + jobs.length : 'the photo';
+      tell('Reading ' + at + '. The first one takes longest…');
+      let image; try { image = await x.get(); } catch { skipped.push(x.name); continue; }
+      const titles = await readTitles(model, image, job.signal, n => { if (n) tell('Reading ' + at + ': ' + n + (n === 1 ? ' title' : ' titles') + ' so far…'); });
+      if (job.signal.aborted) break;
+      found += titles.length; if (x.id && titles.length) done.push(x.id);
+      $('bText').value = [$('bText').value.trim(), ...titles].filter(Boolean).join('\n');
+      count();
+    }
+    tell('Found ' + found + (found === 1 ? ' title' : ' titles') + '. Compare them with the shelf before you add them.'
+      + (skipped.length ? ' Could not open: ' + skipped.join(', ') + '.' : ''));
+  } catch (e) {
+    if (job.signal.aborted) tell('Stopped after ' + found + (found === 1 ? ' title.' : ' titles.'));
+    else if (e?.code === 'no-model') tell('Ollama is running, but it has no model that can see. In Git Bash, run: ollama pull qwen3-vl:4b-instruct');
+    else if (e?.code === 'model') tell('The model stopped with an error: ' + e.text);
+    else tell('Can’t reach Ollama. Check that it is running, that OLLAMA_ORIGINS allows ' + location.origin + ', and that the browser may use the local network.');
+  } finally { reading = null; $('phRead').textContent = 'Read photos on this computer'; $('phSend').disabled = false; }
+  return done;
+}
+$('phRead').onclick = () => { if (reading) reading.abort(); else $('phReadFile').click(); };
+$('phReadFile').onchange = () => {
+  const files = [...$('phReadFile').files]; $('phReadFile').value = '';
+  if (files.length) read(files.map(f => ({ name: f.name, get: async () => (await toJpeg(f)).split(',')[1] })));
+};
+
+/* waiting photos are deleted only after their titles have been saved */
+const saveMany = $('bForm').onsubmit;
+$('bForm').onsubmit = async e => {
+  if (reading) { e.preventDefault(); tell('Wait until the photos are read, or press Stop reading.'); return; }
+  const ids = fromList;
+  await saveMany(e);
+  if ($('bDlg').open || $('bText').value) return;
+  fromList = [];
+  try { for (const id of ids) await dropPhoto(id); } catch (x) { toast('The movies were added, but the photos are still waiting. ' + why(x)); }
+};
+$('bDlg').addEventListener('close', () => {
+  reading?.abort();
+  if (fromList.length) { fromList = []; if (!busy) $('bText').value = ''; }
+  tell(HELP);
+});
